@@ -1252,7 +1252,7 @@ public class MainActivity extends Activity {
         if (settingsCardCoffee != null) {
             settingsCardCoffee.setOnClickListener(v -> {
                 try {
-                    Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/hxh3mk"));
+                    Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/ksa402"));
                     startActivity(browserIntent);
                 } catch (Exception e) {
                     Toast.makeText(this, "Could not open browser", Toast.LENGTH_SHORT).show();
