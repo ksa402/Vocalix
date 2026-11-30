@@ -10,8 +10,7 @@ sdk_candidates = [
     os.environ.get("ANDROID_SDK_ROOT", ""),
     os.path.expanduser("~/AppData/Local/Android/Sdk"),
     os.path.expanduser("~/Library/Android/sdk"),
-    os.path.expanduser("~/Android/Sdk"),
-    r"C:\Users\sohib\AppData\Local\Android\Sdk"
+    os.path.expanduser("~/Android/Sdk")
 ]
 
 SDK_DIR = None
