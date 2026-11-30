@@ -135,7 +135,7 @@ The project includes a lightweight, cross-platform build script that compiles re
 
 ```bash
 # Clone the repository
-git clone https://github.com/Sohaib-alk/Vocalix.git
+git clone https://github.com/ksa402/Vocalix.git
 cd Vocalix
 
 # Build and generate Vocalix.apk
@@ -183,5 +183,5 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ---
 
 <div align="center">
-Developed with ❤️ by <a href="https://github.com/Sohaib-alk">Sohaib-alk</a>
+Developed with ❤️ by <a href="https://github.com/ksa402">ksa402</a>
 </div>
