@@ -14,7 +14,7 @@
         android:layout_weight="1">
 
         <!-- ========================================== -->
-        <!-- TAB 1: HOME VIEW (ط§ظ„ط±ط¦ظٹط³ظٹط©)                 -->
+        <!-- TAB 1: HOME VIEW (الرئيسية)                 -->
         <!-- ========================================== -->
         <ScrollView
             android:id="@+id/tabHomeContainer"
@@ -667,7 +667,7 @@
         </ScrollView>
 
         <!-- ========================================== -->
-        <!-- TAB 2: HISTORY VIEW (ط§ظ„ط³ط¬ظ„)                 -->
+        <!-- TAB 2: HISTORY VIEW (السجل)                 -->
         <!-- ========================================== -->
         <LinearLayout
             android:id="@+id/tabHistoryContainer"
@@ -928,7 +928,7 @@
         </LinearLayout>
 
         <!-- ========================================== -->
-        <!-- TAB 3: SETTINGS VIEW (ط§ظ„ط¥ط¹ط¯ط§ط¯ط§طھ)            -->
+        <!-- TAB 3: SETTINGS VIEW (الإعدادات)            -->
         <!-- ========================================== -->
         <LinearLayout
             android:id="@+id/tabSettingsContainer"

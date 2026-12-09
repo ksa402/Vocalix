@@ -46,7 +46,7 @@ Designed with a modern **Material Design 3** philosophy and **AMOLED True-Black*
   Accurately detects and separates multiple speakers on individual conversational lines formatted in the speaker's native language (e.g., *Speaker 1 / Speaker 2*, *المتحدث 1 / المتحدث 2*).
 
 - **🔄 Smart Multi-Model Auto-Failover:**
-  In Auto mode, if a Gemini model hits a rate limit or quota cap (429) or is unavailable, Vocalix moves on to the next model in the list (`gemini-3.5-flash-lite` -> `gemini-3.1-flash-lite` -> `gemini-2.0-flash` etc.).
+  In Auto mode, if a Gemini model hits a rate limit or quota cap (429) or is unavailable, Vocalix retries briefly and then moves on to the next model. The model list is read live from your account (Gemini `models.list`, OpenAI, Groq and Claude model endpoints), filtered to models that accept audio, refreshed automatically every few hours, and fastest high-quota models (Flash-Lite, Flash) are tried first.
 
 - **📲 Universal Audio Ingestion & Instant Share Sheet:**
   - One-tap share directly from **WhatsApp**, **Telegram**, voice recorder apps, and file managers.

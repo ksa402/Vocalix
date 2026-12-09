@@ -293,6 +293,7 @@ public class MainActivity extends Activity {
         applyAppTheme(this);
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        VocalixAiClient.init(this);
         setContentView(R.layout.activity_main);
 
         initViews();
@@ -912,6 +913,7 @@ public class MainActivity extends Activity {
                             prefs.edit().putString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO).apply();
                             dlg.dismiss();
                             refreshSettingsUI();
+                            refreshModelListInBackground(false);
                             Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
                         })
                         .setNegativeButton(R.string.btn_cancel, null)
@@ -953,6 +955,7 @@ public class MainActivity extends Activity {
                                 settingsEtKey.setText(pastedKey);
                             }
                             prefs.edit().putString(KEY_API_KEY, pastedKey).apply();
+                            refreshModelListInBackground(true);
                             Toast.makeText(this, R.string.settings_paste_toast, Toast.LENGTH_SHORT).show();
                         }
                     }
@@ -993,6 +996,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         AlertDialog.Builder resDialog = new AlertDialog.Builder(this);
                         if (success) {
+                            dropUnavailableSelectedModel(availableModels);
                             resDialog.setTitle("✓ نتيجة الفحص: المفتاح سليم ومفعل");
                             StringBuilder sb = new StringBuilder();
                             sb.append(message).append("\n\nالنماذج المتوفرة:\n");
@@ -1314,30 +1318,57 @@ public class MainActivity extends Activity {
         String currentModel = prefs.getString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO);
         String apiKey = prefs.getString(KEY_API_KEY, "");
 
-        List<String> defaultList = VocalixAiClient.GEMINI_MODELS;
-        if (VocalixAiClient.PROVIDER_OPENAI.equalsIgnoreCase(provider)) {
-            defaultList = VocalixAiClient.OPENAI_MODELS;
-        } else if (VocalixAiClient.PROVIDER_CLAUDE.equalsIgnoreCase(provider)) {
-            defaultList = VocalixAiClient.CLAUDE_MODELS;
-        } else if (VocalixAiClient.PROVIDER_GROQ.equalsIgnoreCase(provider)) {
-            defaultList = VocalixAiClient.GROQ_MODELS;
+        if (apiKey.isEmpty()) {
+            Toast.makeText(this, "أدخل مفتاح API أولاً لعرض النماذج المتاحة لحسابك.", Toast.LENGTH_LONG).show();
+            displayModelListDialog(new ArrayList<String>(), currentModel);
+            return;
         }
 
-        final List<String> modelsToShow = new ArrayList<>(defaultList);
+        List<String> cached = VocalixAiClient.getCachedModels(provider, apiKey);
+        if (!cached.isEmpty() && !VocalixAiClient.isModelCacheStale(provider, apiKey)) {
+            displayModelListDialog(cached, currentModel);
+            return;
+        }
 
-        if (!apiKey.isEmpty()) {
-            Toast.makeText(this, "جاري جلب النماذج المدعومة من حسابك...", Toast.LENGTH_SHORT).show();
-            VocalixAiClient.fetchAvailableModels(provider, apiKey, (success, msg, liveModels) -> {
-                runOnUiThread(() -> {
-                    if (success && liveModels != null && !liveModels.isEmpty()) {
-                        modelsToShow.clear();
-                        modelsToShow.addAll(liveModels);
-                    }
-                    displayModelListDialog(modelsToShow, currentModel);
-                });
+        Toast.makeText(this, "جاري جلب النماذج المدعومة من حسابك...", Toast.LENGTH_SHORT).show();
+        VocalixAiClient.fetchAvailableModels(provider, apiKey, (success, msg, liveModels) -> runOnUiThread(() -> {
+            if (isFinishing()) return;
+            if (success) {
+                dropUnavailableSelectedModel(liveModels);
+                displayModelListDialog(liveModels, prefs.getString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO));
+            } else {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                displayModelListDialog(cached, currentModel);
+            }
+        }));
+    }
+
+    /**
+     * Keeps the model list current without user action: refreshes the cached list when it is stale
+     * (or always when forced) and drops a selected model the provider no longer offers.
+     */
+    private void refreshModelListInBackground(boolean force) {
+        if (prefs == null) return;
+        String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
+        String apiKey = prefs.getString(KEY_API_KEY, "");
+        if (apiKey.trim().isEmpty()) return;
+        if (!force && !VocalixAiClient.isModelCacheStale(provider, apiKey)) return;
+        VocalixAiClient.fetchAvailableModels(provider, apiKey, (success, msg, models) -> {
+            if (!success) return;
+            runOnUiThread(() -> {
+                if (!provider.equals(prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI))) return;
+                dropUnavailableSelectedModel(models);
             });
-        } else {
-            displayModelListDialog(modelsToShow, currentModel);
+        });
+    }
+
+    private void dropUnavailableSelectedModel(List<String> models) {
+        String cur = prefs.getString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO);
+        if (models == null || models.isEmpty() || VocalixAiClient.MODEL_AUTO.equalsIgnoreCase(cur)) return;
+        if (!models.contains(cur.replace("models/", ""))) {
+            prefs.edit().putString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO).apply();
+            refreshSettingsUI();
+            Toast.makeText(this, "النموذج " + cur + " لم يعد متاحاً، تم التحويل إلى الوضع التلقائي.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1492,6 +1523,7 @@ public class MainActivity extends Activity {
         if (currentTab == TAB_HISTORY) {
             loadHistoryTab();
         }
+        refreshModelListInBackground(false);
     }
 
     @Override
@@ -1600,15 +1632,9 @@ public class MainActivity extends Activity {
             try {
                 // Copy original audio file directly (preserves 100% audio quality without transcoding)
                 AudioDecoder.copyUriToFile(this, audioUri, currentRawAudioFile);
-
-                runOnUiThread(() -> {
-                    String mime = getContentResolver().getType(audioUri);
-                    if (mime != null) currentMimeType = mime;
-                    long sizeKb = currentRawAudioFile.length() / 1024;
-                    tvAudioInfo.setText(getString(R.string.file_size_info, sizeKb));
-                    layoutAudioMeta.setVisibility(View.VISIBLE);
-                    startTranscription();
-                });
+                String mime = getContentResolver().getType(audioUri);
+                if (mime != null) currentMimeType = mime;
+                prepareAudioThenTranscribe(null);
 
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -1805,7 +1831,7 @@ public class MainActivity extends Activity {
                 try { mediaRecorder.release(); } catch (Exception ignored) {}
                 mediaRecorder = null;
             }
-            Toast.makeText(this, "طھط¹ط°ط± ط¨ط¯ط، ط§ظ„طھط³ط¬ظٹظ„: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "تعذر بدء التسجيل: " + e.getMessage(), Toast.LENGTH_SHORT).show();
             if (cardLiveRecorder != null) cardLiveRecorder.setVisibility(View.GONE);
         }
     }
@@ -1830,7 +1856,7 @@ public class MainActivity extends Activity {
             if (layoutRecordingPlayer != null) layoutRecordingPlayer.setVisibility(View.VISIBLE);
             setupMiniPlayer();
         } else {
-            Toast.makeText(this, "ظ„ظ… ظٹطھظ… طھط³ط¬ظٹظ„ ط£ظٹ طµظˆطھ", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "لم يتم تسجيل أي صوت", Toast.LENGTH_SHORT).show();
             if (cardLiveRecorder != null) cardLiveRecorder.setVisibility(View.GONE);
         }
     }
@@ -1859,6 +1885,54 @@ public class MainActivity extends Activity {
         if (cardLiveRecorder != null) cardLiveRecorder.setVisibility(View.GONE);
     }
 
+    /**
+     * Formats no provider accepts (AMR/3GP voice notes, unknown containers) are decoded to 16 kHz mono WAV
+     * on the device first, so every file the user shares can be transcribed.
+     */
+    private void prepareAudioThenTranscribe(String infoSuffix) {
+        String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
+        File source = currentRawAudioFile;
+        if (source == null || !source.exists() || !VocalixAiClient.needsWavConversion(source, provider)) {
+            runOnUiThread(() -> showAudioMetaAndTranscribe(infoSuffix));
+            return;
+        }
+        File pcm = new File(getCacheDir(), "transcribe_tmp.pcm");
+        File wav = new File(getCacheDir(), "transcribe_converted.wav");
+        AudioDecoder.decodeToPcmAndWav(this, Uri.fromFile(source), pcm, wav, new AudioDecoder.DecodeCallback() {
+            @Override
+            public void onProgress(String message) {
+                runOnUiThread(() -> tvStatus.setText(message));
+            }
+
+            @Override
+            public void onSuccess(File pcmFile, File wavFile, long durationMs) {
+                if (pcmFile != null) pcmFile.delete();
+                runOnUiThread(() -> {
+                    currentRawAudioFile = wavFile;
+                    currentMimeType = "audio/wav";
+                    showAudioMetaAndTranscribe(infoSuffix);
+                });
+            }
+
+            @Override
+            public void onError(String error) {
+                runOnUiThread(() -> {
+                    progressBar.setVisibility(View.GONE);
+                    btnRetry.setVisibility(View.VISIBLE);
+                    tvStatus.setText("صيغة الملف غير مدعومة وتعذر تحويلها: " + error);
+                });
+            }
+        });
+    }
+
+    private void showAudioMetaAndTranscribe(String infoSuffix) {
+        long sizeKb = currentRawAudioFile.length() / 1024;
+        String info = getString(R.string.file_size_info, sizeKb);
+        tvAudioInfo.setText(infoSuffix != null ? info + " (" + infoSuffix + ")" : info);
+        layoutAudioMeta.setVisibility(View.VISIBLE);
+        startTranscription();
+    }
+
     private void transcribeLiveRecording() {
         releaseMediaPlayer();
         if (cardLiveRecorder != null) cardLiveRecorder.setVisibility(View.GONE);
@@ -1866,11 +1940,7 @@ public class MainActivity extends Activity {
 
         currentRawAudioFile = recordedAudioFile;
         currentMimeType = "audio/mp4";
-
-        long sizeKb = currentRawAudioFile.length() / 1024;
-        tvAudioInfo.setText(getString(R.string.file_size_info, sizeKb) + " (" + getString(R.string.recording_live_tag) + ")");
-        layoutAudioMeta.setVisibility(View.VISIBLE);
-        startTranscription();
+        prepareAudioThenTranscribe(getString(R.string.recording_live_tag));
     }
 
     private void setupMiniPlayer() {
@@ -1934,7 +2004,7 @@ public class MainActivity extends Activity {
             };
 
         } catch (Exception e) {
-            Toast.makeText(this, "طھط¹ط°ط± طھط¬ظ‡ظٹط² ظ…ط´ط؛ظ„ ط§ظ„طµظˆطھ: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "تعذر تجهيز مشغل الصوت: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
 

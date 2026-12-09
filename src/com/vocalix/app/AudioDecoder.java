@@ -49,7 +49,7 @@ public class AudioDecoder {
             FileOutputStream fos = null;
 
             try {
-                callback.onProgress("ط¬ط§ط±ظٹ ظپط­طµ ط§ظ„ظ…ط³ط§ط± ط§ظ„طµظˆطھظٹ...");
+                callback.onProgress("جاري فحص المسار الصوتي...");
                 extractor.setDataSource(context, audioUri, null);
 
                 int audioTrackIndex = -1;
@@ -65,7 +65,7 @@ public class AudioDecoder {
                 }
 
                 if (audioTrackIndex < 0 || inputFormat == null) {
-                    callback.onError("ظ„ظ… ظٹطھظ… ط§ظ„ط¹ط«ظˆط± ط¹ظ„ظ‰ ظ…ط³ط§ط± طµظˆطھظٹ طµط§ظ„ط­ ظپظٹ ط§ظ„ظ…ظ„ظپ");
+                    callback.onError("لم يتم العثور على مسار صوتي صالح في الملف");
                     return;
                 }
 
@@ -78,7 +78,7 @@ public class AudioDecoder {
                 long durationUs = inputFormat.containsKey(MediaFormat.KEY_DURATION) ?
                         inputFormat.getLong(MediaFormat.KEY_DURATION) : 0;
 
-                callback.onProgress("ط¬ط§ط±ظٹ ظپظƒ طھط´ظپظٹط± ط§ظ„طµظˆطھ (" + mime + ")...");
+                callback.onProgress("جاري فك تشفير الصوت (" + mime + ")...");
 
                 codec = MediaCodec.createDecoderByType(mime);
                 codec.configure(inputFormat, null, null, 0);
@@ -192,7 +192,7 @@ public class AudioDecoder {
                 fos = null;
 
                 // Create standard WAV file with 44-byte RIFF header
-                callback.onProgress("ط¬ط§ط±ظٹ ط­ظپط¸ ط§ظ„ظ…ظ„ظپ ط§ظ„طµظˆطھظٹ ط§ظ„ظ…ط¹ط§ظ„ط¬...");
+                callback.onProgress("جاري حفظ الملف الصوتي المعالج...");
                 convertPcmToWav(pcmOut, wavOut, TARGET_SAMPLE_RATE, TARGET_CHANNELS);
 
                 long durationMs = durationUs / 1000;
@@ -200,7 +200,7 @@ public class AudioDecoder {
 
             } catch (Exception e) {
                 Log.e(TAG, "Decode error", e);
-                callback.onError("ط®ط·ط£ ظپظٹ ظپظƒ طھط´ظپظٹط± ط§ظ„طµظˆطھ: " + e.getMessage());
+                callback.onError("خطأ في فك تشفير الصوت: " + e.getMessage());
             } finally {
                 try {
                     if (fos != null) fos.close();

@@ -37,7 +37,7 @@ public class SearchHighlightHelper {
             char c = chars[i];
             // Normalize Arabic alef forms
             if (c == '\u0622' || c == '\u0623' || c == '\u0625' || c == '\u0671') {
-                chars[i] = '\u0627'; // ط§
+                chars[i] = '\u0627'; // ا
             }
             // Normalize Taa Marbuta to Haa
             else if (c == '\u0629') {
