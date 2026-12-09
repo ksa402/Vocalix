@@ -973,6 +973,18 @@ public class MainActivity extends Activity {
                         .setTitle(R.string.settings_provider_dialog_title)
                         .setSingleChoiceItems(providerNames, curIdx, (dlg, which) -> {
                             String chosen = providers[which];
+                            String previous = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
+                            if (!chosen.equalsIgnoreCase(previous)) {
+                                // Each provider keeps its own key: park the current one, bring back the chosen
+                                // provider's key (empty if none yet), so a key is never sent to the wrong provider.
+                                String currentKey = prefs.getString(KEY_API_KEY, "");
+                                String restored = prefs.getString("api_key_" + chosen, "");
+                                prefs.edit()
+                                        .putString("api_key_" + previous, currentKey)
+                                        .putString(KEY_API_KEY, restored)
+                                        .apply();
+                                if (settingsEtKey != null) settingsEtKey.setText(restored);
+                            }
                             prefs.edit().putString(KEY_AI_PROVIDER, chosen).apply();
                             prefs.edit().putString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO).apply();
                             dlg.dismiss();
