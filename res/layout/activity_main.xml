@@ -631,6 +631,7 @@
                 <!-- Bottom Simplified Free Tier Notice -->
                 <LinearLayout
                     android:id="@+id/cardQuotaNotice"
+                    android:visibility="gone"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
@@ -1083,12 +1084,13 @@
                                     android:id="@+id/settings_tv_current_model"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="gemini-2.0-flash"
+                                    android:text=""
                                     android:textSize="13sp"
                                     android:textStyle="bold"
                                     android:textColor="@color/text_primary"
-                                    android:singleLine="true"
-                                    android:ellipsize="end" />
+                                    android:maxLines="3"
+                                    android:ellipsize="end"
+                                    android:breakStrategy="balanced" />
                             </LinearLayout>
 
                             <TextView
@@ -1098,6 +1100,18 @@
                                 android:textSize="12sp"
                                 android:textColor="@color/color_primary" />
                         </LinearLayout>
+
+                        <!-- Today's usage per model (only shown once there is usage) -->
+                        <TextView
+                            android:id="@+id/settings_tv_usage"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_secondary"
+                            android:lineSpacingMultiplier="1.2"
+                            android:layout_marginTop="8dp"
+                            android:layout_marginBottom="4dp"
+                            android:visibility="gone" />
 
                         <!-- Input Box with Embedded Paste Icon Button -->
                         <LinearLayout

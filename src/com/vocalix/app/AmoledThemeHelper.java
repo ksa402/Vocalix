@@ -11,7 +11,11 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.View;
+import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.ListAdapter;
+import android.widget.ListView;
+import android.view.ViewGroup;
 import android.widget.TextView;
 
 /**
@@ -249,7 +253,19 @@ public class AmoledThemeHelper {
         convertView.setBackground(createInteractiveCardDrawable(context, 16));
     }
 
+    /**
+     * Builds and shows a dialog with list items that wrap onto several lines. The list is prepared before the
+     * dialog is first measured, so the dialog opens tall enough to show every item in full.
+     */
+    public static AlertDialog showWrapped(AlertDialog.Builder builder) {
+        AlertDialog d = builder.create();
+        makeDialogListWrap(d.getContext(), d);
+        d.show();
+        return d;
+    }
+
     public static void applyToDialog(Context context, AlertDialog dialog) {
+        makeDialogListWrap(context, dialog);
         if (!isAmoled(context) || dialog == null || dialog.getWindow() == null) return;
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
@@ -258,5 +274,95 @@ public class AmoledThemeHelper {
         bg.setStroke(dpToPx(context, 1), BORDER_COLOR);
         dialog.getWindow().setBackgroundDrawable(bg);
     }
-}
 
+    /**
+     * Android draws dialog list items (single choice, plain lists) on one line and cuts long text.
+     * Wraps the dialog's adapter so every item shows its full text over as many lines as it needs.
+     */
+    public static void makeDialogListWrap(Context context, AlertDialog dialog) {
+        if (dialog == null) return;
+        final ListView lv = dialog.getListView();
+        if (lv == null || lv.getAdapter() == null || lv.getAdapter() instanceof WrappingAdapter) return;
+        int checked = lv.getCheckedItemPosition();
+        lv.setAdapter(new WrappingAdapter(lv.getAdapter(), dpToPx(context, 12)));
+        if (checked != ListView.INVALID_POSITION) {
+            lv.setItemChecked(checked, true);
+            lv.setSelection(checked);
+        }
+        // Dialogs size their list for one-line rows; once laid out, grow the list to its real content height
+        // (up to 70% of the screen) so every item is visible without scrolling.
+        lv.post(() -> fitListHeight(context, lv));
+    }
+
+    private static final class WrappingAdapter extends BaseAdapter {
+        private final ListAdapter base;
+        private final int padV;
+
+        WrappingAdapter(ListAdapter base, int padV) {
+            this.base = base;
+            this.padV = padV;
+        }
+
+        @Override public int getCount() { return base.getCount(); }
+        @Override public Object getItem(int position) { return base.getItem(position); }
+        @Override public long getItemId(int position) { return base.getItemId(position); }
+        @Override public boolean hasStableIds() { return base.hasStableIds(); }
+        @Override public int getViewTypeCount() { return base.getViewTypeCount(); }
+        @Override public int getItemViewType(int position) { return base.getItemViewType(position); }
+        @Override public boolean areAllItemsEnabled() { return base.areAllItemsEnabled(); }
+        @Override public boolean isEnabled(int position) { return base.isEnabled(position); }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View v = base.getView(position, convertView, parent);
+            unwrapText(v, padV);
+            return v;
+        }
+    }
+
+    private static void unwrapText(View v, int padV) {
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            tv.setSingleLine(false);
+            tv.setMaxLines(Integer.MAX_VALUE);
+            tv.setEllipsize(null);
+            tv.setHorizontallyScrolling(false);
+            tv.setLineSpacing(0, 1.15f);
+            tv.setPadding(tv.getPaddingLeft(), padV, tv.getPaddingRight(), padV);
+            ViewGroup.LayoutParams lp = tv.getLayoutParams();
+            if (lp != null && lp.height > 0) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                tv.setLayoutParams(lp);
+            }
+        } else if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) unwrapText(g.getChildAt(i), padV);
+        }
+    }
+
+    private static void fitListHeight(Context context, ListView lv) {
+        ListAdapter a = lv.getAdapter();
+        if (a == null || lv.getWidth() <= 0) return;
+        int widthSpec = View.MeasureSpec.makeMeasureSpec(lv.getWidth() - lv.getPaddingLeft() - lv.getPaddingRight(), View.MeasureSpec.EXACTLY);
+        int total = lv.getPaddingTop() + lv.getPaddingBottom();
+        for (int i = 0; i < a.getCount(); i++) {
+            View shown = lv.getChildAt(i - lv.getFirstVisiblePosition());
+            int h;
+            if (i >= lv.getFirstVisiblePosition() && shown != null && shown.getHeight() > 0) {
+                h = shown.getHeight();
+            } else {
+                View row = a.getView(i, null, lv);
+                row.measure(widthSpec, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                h = Math.max(row.getMeasuredHeight(), shown != null ? shown.getMinimumHeight() : 0);
+                if (lv.getChildCount() > 0) h = Math.max(h, lv.getChildAt(0).getHeight());
+            }
+            total += h + lv.getDividerHeight();
+        }
+        int max = (int) (context.getResources().getDisplayMetrics().heightPixels * 0.7f);
+        int target = Math.min(total, max);
+        if (target <= lv.getHeight()) return;
+        ViewGroup.LayoutParams lp = lv.getLayoutParams();
+        lp.height = target;
+        lv.setLayoutParams(lp);
+    }
+}

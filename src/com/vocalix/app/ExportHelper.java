@@ -40,7 +40,7 @@ public class ExportHelper {
                 "📝  " + context.getString(R.string.export_format_txt)
         };
 
-        AlertDialog dialog = new AlertDialog.Builder(context)
+        AlertDialog dialog = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(context)
                 .setTitle(R.string.export_dialog_title)
                 .setItems(options, (d, which) -> {
                     try {
@@ -55,8 +55,7 @@ public class ExportHelper {
                         Toast.makeText(context, "Export error: " + e.getMessage(), Toast.LENGTH_LONG).show();
                     }
                 })
-                .setNegativeButton(R.string.btn_cancel, null)
-                .show();
+                .setNegativeButton(R.string.btn_cancel, null));
 
         AmoledThemeHelper.applyToDialog(context, dialog);
     }

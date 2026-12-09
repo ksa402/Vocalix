@@ -503,18 +503,17 @@ public class MainActivity extends Activity {
         runOnUiThread(this::updateUsageNotice);
     }
 
-    /** Home card: today's real usage per model instead of a fixed promise of a daily allowance. */
+    /** Today's usage per model, shown quietly under the model picker in Settings (hidden until there is usage). */
     private void updateUsageNotice() {
-        TextView tv = findViewById(R.id.tv_quota_notice_desc);
+        TextView tv = findViewById(R.id.settings_tv_usage);
         if (tv == null || prefs == null) return;
         String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
         String summary = VocalixAiClient.usageSummary(provider, prefs.getString(KEY_API_KEY, ""));
         if (summary != null) {
-            tv.setText("استهلاكك اليوم:\n" + summary);
-        } else if (VocalixAiClient.PROVIDER_GEMINI.equalsIgnoreCase(provider)) {
-            tv.setText("الحصة المجانية تختلف حسب النموذج وتتجدد يومياً. لا يُخصم أي مبلغ في الباقة المجانية. سيظهر استهلاكك هنا بعد أول تفريغ.");
+            tv.setText("📊 استهلاكك اليوم:\n" + summary);
+            tv.setVisibility(View.VISIBLE);
         } else {
-            tv.setText("سيظهر استهلاكك اليومي هنا بعد أول تفريغ.");
+            tv.setVisibility(View.GONE);
         }
     }
 
@@ -668,7 +667,7 @@ public class MainActivity extends Activity {
 
         if (btnHistoryClearAll != null) {
             btnHistoryClearAll.setOnClickListener(v -> {
-                AlertDialog d = new AlertDialog.Builder(this)
+                AlertDialog d = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(this)
                         .setTitle(R.string.history_clear_all)
                         .setMessage(R.string.history_clear_confirm)
                         .setPositiveButton(android.R.string.ok, (dlg, w) -> {
@@ -676,8 +675,7 @@ public class MainActivity extends Activity {
                             Toast.makeText(this, R.string.history_cleared_toast, Toast.LENGTH_SHORT).show();
                             loadHistoryTab();
                         })
-                        .setNegativeButton(R.string.btn_cancel, null)
-                        .show();
+                        .setNegativeButton(R.string.btn_cancel, null));
                 AmoledThemeHelper.applyToDialog(this, d);
             });
         }
@@ -920,7 +918,7 @@ public class MainActivity extends Activity {
                         break;
                     }
                 }
-                AlertDialog d = new AlertDialog.Builder(this)
+                AlertDialog d = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(this)
                         .setTitle(R.string.settings_provider_dialog_title)
                         .setSingleChoiceItems(providerNames, curIdx, (dlg, which) -> {
                             String chosen = providers[which];
@@ -931,8 +929,7 @@ public class MainActivity extends Activity {
                             refreshModelListInBackground(false);
                             Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
                         })
-                        .setNegativeButton(R.string.btn_cancel, null)
-                        .show();
+                        .setNegativeButton(R.string.btn_cancel, null));
                 AmoledThemeHelper.applyToDialog(this, d);
             });
         }
@@ -1030,7 +1027,7 @@ public class MainActivity extends Activity {
                             resDialog.setMessage(message);
                         }
                         resDialog.setNegativeButton(R.string.settings_btn_done, null);
-                        AlertDialog ad = resDialog.show();
+                        AlertDialog ad = AmoledThemeHelper.showWrapped(resDialog);
                         AmoledThemeHelper.applyToDialog(this, ad);
                     });
                 });
@@ -1049,7 +1046,7 @@ public class MainActivity extends Activity {
                     }
                 }
                 final int selectedIndex = curIdx;
-                AlertDialog d = new AlertDialog.Builder(this)
+                AlertDialog d = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(this)
                         .setTitle(R.string.settings_lang_dialog_title)
                         .setSingleChoiceItems(SUPPORTED_LANG_NAMES, selectedIndex, (dlg, which) -> {
                             String chosen = (which >= 0 && which < SUPPORTED_LANG_CODES.length)
@@ -1059,8 +1056,7 @@ public class MainActivity extends Activity {
                             Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
                             recreateWithTab(TAB_SETTINGS);
                         })
-                        .setNegativeButton(R.string.btn_cancel, null)
-                        .show();
+                        .setNegativeButton(R.string.btn_cancel, null));
                 AmoledThemeHelper.applyToDialog(this, d);
             });
         }
@@ -1084,7 +1080,7 @@ public class MainActivity extends Activity {
                         break;
                     }
                 }
-                AlertDialog d = new AlertDialog.Builder(this)
+                AlertDialog d = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(this)
                         .setTitle(R.string.settings_theme_dialog_title)
                         .setSingleChoiceItems(themeNames, curIdx, (dlg, which) -> {
                             String chosen = themeCodes[which];
@@ -1093,8 +1089,7 @@ public class MainActivity extends Activity {
                             Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
                             recreateWithTab(TAB_SETTINGS);
                         })
-                        .setNegativeButton(R.string.btn_cancel, null)
-                        .show();
+                        .setNegativeButton(R.string.btn_cancel, null));
                 AmoledThemeHelper.applyToDialog(this, d);
             });
         }
@@ -1118,7 +1113,7 @@ public class MainActivity extends Activity {
                         break;
                     }
                 }
-                AlertDialog d = new AlertDialog.Builder(this)
+                AlertDialog d = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(this)
                         .setTitle(R.string.settings_text_size_dialog_title)
                         .setSingleChoiceItems(fontSizeNames, curIdx, (dlg, which) -> {
                             int chosenSize = fontSizes[which];
@@ -1135,8 +1130,7 @@ public class MainActivity extends Activity {
                             dlg.dismiss();
                             Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
                         })
-                        .setNegativeButton(R.string.btn_cancel, null)
-                        .show();
+                        .setNegativeButton(R.string.btn_cancel, null));
                 AmoledThemeHelper.applyToDialog(this, d);
             });
         }
@@ -1296,7 +1290,7 @@ public class MainActivity extends Activity {
     }
 
     private void showDisableHistoryConfirmDialog() {
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(this)
                 .setTitle(R.string.history_disable_warn_title)
                 .setMessage(R.string.history_disable_warn_msg)
                 .setPositiveButton(R.string.history_disable_warn_confirm, (d, which) -> {
@@ -1317,8 +1311,7 @@ public class MainActivity extends Activity {
                     if (settingsCbHistory != null) {
                         settingsCbHistory.setCheckedSilently(true);
                     }
-                })
-                .show();
+                }));
 
         Button posBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         if (posBtn != null) {
@@ -1419,7 +1412,7 @@ public class MainActivity extends Activity {
             }
         }
 
-        AlertDialog d = new AlertDialog.Builder(this)
+        AlertDialog d = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(this)
                 .setTitle(R.string.settings_model_dialog_title)
                 .setSingleChoiceItems(displayNames, selectedIndex, (dlg, which) -> {
                     String chosenModel = options.get(which);
@@ -1434,8 +1427,7 @@ public class MainActivity extends Activity {
                     }
                 })
                 .setNeutralButton(apiKey.isEmpty() ? null : "🔄 فحص النماذج الآن", apiKey.isEmpty() ? null : (dlg, w) -> recheckModelsNow())
-                .setNegativeButton(R.string.btn_cancel, null)
-                .show();
+                .setNegativeButton(R.string.btn_cancel, null));
         AmoledThemeHelper.applyToDialog(this, d);
     }
 
@@ -1455,6 +1447,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSettingsUI() {
+        updateUsageNotice();
         String curProvider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
         String curModel = prefs.getString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO);
 

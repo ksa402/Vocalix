@@ -1080,8 +1080,17 @@ public class VocalixAiClient {
 
         try {
             String lastError = null;
-            for (String model : queue) {
-                Attempt a = geminiStreamWithRetries(model, audioPart, splitSpeakers, apiKey, callback);
+            // Small files should answer fast: the wait for the next streamed chunk grows with the file size.
+            double mb = audioFile.length() / (1024.0 * 1024.0);
+            int readTimeout = (int) Math.max(30000, Math.min(300000, 30000 + mb * 15000));
+            for (int qi = 0; qi < queue.size(); qi++) {
+                String model = queue.get(qi);
+                // In Auto mode a busy or rate-limited model is skipped at once for the next one instead of
+                // waiting for it; only the last candidate (or a model the user picked) is retried with backoff.
+                int retries = (!auto || qi == queue.size() - 1) ? MAX_RETRIES : 0;
+                long t0 = System.currentTimeMillis();
+                Attempt a = geminiStreamWithRetries(model, audioPart, splitSpeakers, apiKey, callback, retries, readTimeout);
+                Log.i(TAG, model + " took " + (System.currentTimeMillis() - t0) + " ms" + (a.text != null ? "" : " (failed)"));
                 if (a.text != null) {
                     callback.onSuccess(a.text);
                     return;
@@ -1102,7 +1111,7 @@ public class VocalixAiClient {
         boolean fatal; // key/permission/location problems: other models will fail the same way
     }
 
-    private static Attempt geminiStreamWithRetries(String model, JSONObject audioPart, boolean splitSpeakers, String apiKey, TranscribeCallback callback) {
+    private static Attempt geminiStreamWithRetries(String model, JSONObject audioPart, boolean splitSpeakers, String apiKey, TranscribeCallback callback, int maxRetries, int readTimeout) {
         Attempt res = new Attempt();
         JSONObject thinking;
         try {
@@ -1112,14 +1121,14 @@ public class VocalixAiClient {
         }
         boolean droppedThinking = false;
 
-        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        for (int attempt = 0; attempt <= maxRetries; attempt++) {
             HttpURLConnection conn = null;
             try {
                 byte[] body = buildGeminiPayload(audioPart, transcriptionSystemPrompt(splitSpeakers),
                         transcriptionUserPrompt(splitSpeakers), 0.1, thinking).toString().getBytes("UTF-8");
 
                 conn = open("POST", GEMINI_BASE + "/v1beta/models/" + model + ":streamGenerateContent?alt=sse",
-                        geminiHeaders(apiKey), 20000, 300000);
+                        geminiHeaders(apiKey), 20000, readTimeout);
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                 conn.setRequestProperty("Accept", "text/event-stream");
                 conn.setFixedLengthStreamingMode(body.length);
@@ -1155,7 +1164,7 @@ public class VocalixAiClient {
                     attempt--;
                     continue;
                 }
-                if (isRetryable(code, r.body) && attempt < MAX_RETRIES) {
+                if (isRetryable(code, r.body) && attempt < maxRetries) {
                     sleepQuietly(retryDelayMs(r, attempt));
                     continue;
                 }
@@ -1165,15 +1174,16 @@ public class VocalixAiClient {
                 learnQuotaFromError(PROVIDER_GEMINI, apiKey, model, r);
                 return res;
             } catch (SocketTimeoutException | UnknownHostException e) {
-                if (attempt < MAX_RETRIES && !(e instanceof UnknownHostException)) {
+                if (attempt < maxRetries && !(e instanceof UnknownHostException)) {
                     sleepQuietly(2000L * (attempt + 1));
                     continue;
                 }
                 res.error = networkMessage(e);
                 res.fatal = e instanceof UnknownHostException;
+                if (e instanceof SocketTimeoutException) setHealth(PROVIDER_GEMINI, apiKey, model, ST_BUSY);
                 return res;
             } catch (IOException e) {
-                if (attempt < MAX_RETRIES) {
+                if (attempt < maxRetries) {
                     sleepQuietly(2000L * (attempt + 1));
                     continue;
                 }
@@ -1426,11 +1436,13 @@ public class VocalixAiClient {
         }
 
         String lastError = null;
-        for (String m : queue) {
+        for (int qi = 0; qi < queue.size(); qi++) {
+            String m = queue.get(qi);
+            int maxRetries = (!auto || qi == queue.size() - 1) ? MAX_RETRIES : 0;
             JSONObject thinking;
             try { thinking = thinkingConfigFor(m); } catch (Exception e) { thinking = null; }
             boolean dropped = false;
-            for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+            for (int attempt = 0; attempt <= maxRetries; attempt++) {
                 try {
                     byte[] body = buildGeminiPayload(null, SUMMARY_SYSTEM, "Summarize this transcript:\n\n" + text, 0.2, thinking)
                             .toString().getBytes("UTF-8");
@@ -1455,7 +1467,7 @@ public class VocalixAiClient {
                         attempt--;
                         continue;
                     }
-                    if (isRetryable(r.code, r.body) && attempt < MAX_RETRIES) {
+                    if (isRetryable(r.code, r.body) && attempt < maxRetries) {
                         sleepQuietly(retryDelayMs(r, attempt));
                         continue;
                     }
@@ -1469,7 +1481,7 @@ public class VocalixAiClient {
                     break;
                 } catch (IOException e) {
                     lastError = networkMessage(e);
-                    if (attempt < MAX_RETRIES) sleepQuietly(2000L * (attempt + 1));
+                    if (attempt < maxRetries) sleepQuietly(2000L * (attempt + 1));
                 } catch (Exception e) {
                     lastError = e.getMessage();
                     break;
