@@ -167,4 +167,5 @@
     <string name="usage_of_limit">Today: %1$d of %2$d (%3$d%%)</string>
     <string name="usage_count">Today: %1$d requests</string>
     <string name="check_models_now">🔄 Check models now</string>
+    <string name="accuracy_note">Results may not be 100%% accurate; they depend on the model and on how clear the audio is.</string>
 </resources>

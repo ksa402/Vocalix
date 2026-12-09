@@ -1310,6 +1310,15 @@
                                 android:text="@string/quality_accurate"
                                 android:textSize="12sp"
                                 android:textColor="@color/color_primary" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/accuracy_note"
+                                android:textSize="10.5sp"
+                                android:alpha="0.75"
+                                android:layout_marginTop="4dp"
+                                android:textColor="@color/text_tertiary" />
                         </LinearLayout>
 
                         <TextView

@@ -89,6 +89,8 @@ Designed with **Material Design 3** and an **AMOLED true-black** theme, with no 
 - **🔋 Screen-off processing:**
   Optional progress notification and a wake lock (up to 10 minutes) so a job can continue while the screen is off. The app does not run a foreground service, so Android may still stop it in the background.
 
+> ℹ️ *Transcription and translation are done by AI, so they may not be 100% accurate. Results depend on the model used and on how clear the audio is (background noise, overlapping voices, recording quality).*
+
 ---
 
 ## 🇸🇦 نظرة عامة عن التطبيق
@@ -137,6 +139,8 @@ Designed with **Material Design 3** and an **AMOLED true-black** theme, with no 
 
 13. **🌐 الواجهة بـ 13 لغة:**
     العربية، الإنجليزية، الإسبانية، الفرنسية، الألمانية، البرتغالية، الروسية، التركية، الفارسية، الأردية، الصينية، اليابانية، الكورية.
+
+> ℹ️ *التفريغ والترجمة يتمان بالذكاء الاصطناعي، لذا قد لا تكون النتيجة دقيقة 100%. تعتمد الدقة على النموذج المستخدم ووضوح الصوت وجودته (الضوضاء، تداخل الأصوات، جودة التسجيل).*
 
 ---
 
