@@ -1784,7 +1784,8 @@ public class MainActivity extends Activity {
 
     private void openAudioPicker() {
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-        intent.setType("audio/*");
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*", "application/ogg"});
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         startActivityForResult(Intent.createChooser(intent, getString(R.string.btn_pick_file)), REQ_PICK_AUDIO);
     }
@@ -2129,6 +2130,30 @@ public class MainActivity extends Activity {
      * on the device first, so every file the user shares can be transcribed.
      */
     private void prepareAudioThenTranscribe(String infoSuffix) {
+        File in = currentRawAudioFile;
+        if (in != null && in.exists() && AudioDecoder.hasVideoTrack(in)) {
+            // A video: only its sound is kept and sent; the picture never leaves the phone.
+            runOnUiThread(() -> tvStatus.setText(R.string.status_extracting_video_audio));
+            new Thread(() -> {
+                try {
+                    File audio = AudioDecoder.extractAudioFromVideo(in, getCacheDir());
+                    currentRawAudioFile = audio;
+                    currentMimeType = audio.getName().endsWith(".webm") ? "audio/webm" : "audio/m4a";
+                    prepareAudioOnly(infoSuffix);
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        progressBar.setVisibility(View.GONE);
+                        btnRetry.setVisibility(View.VISIBLE);
+                        tvStatus.setText(getString(R.string.video_audio_failed) + " " + e.getMessage());
+                    });
+                }
+            }).start();
+            return;
+        }
+        prepareAudioOnly(infoSuffix);
+    }
+
+    private void prepareAudioOnly(String infoSuffix) {
         String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
         File source = currentRawAudioFile;
         if (source == null || !source.exists() || !VocalixAiClient.needsWavConversion(source, provider)) {

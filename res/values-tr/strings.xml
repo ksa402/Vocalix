@@ -168,4 +168,6 @@ Devam etmek istediğinize emin misiniz?</string>
     <string name="usage_count">Today: %1$d requests</string>
     <string name="check_models_now">🔄 Check models now</string>
     <string name="accuracy_note">Results may not be 100%% accurate; they depend on the model and on how clear the audio is.</string>
+    <string name="status_extracting_video_audio">Extracting the audio from the video...</string>
+    <string name="video_audio_failed">Could not extract the audio from the video:</string>
 </resources>

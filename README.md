@@ -74,8 +74,9 @@ Designed with **Material Design 3** and an **AMOLED true-black** theme, with no 
 - **📊 Daily usage per model:**
   Requests per model per day, with the real daily limit and percentage once Google reports it (Groq reports it exactly). Shown quietly in Settings, under the model picker.
 
-- **📲 Any audio, from anywhere:**
+- **📲 Any audio or video, from anywhere:**
   Share straight from **WhatsApp**, **Telegram**, recorders or file managers, or record inside the app. `OGG/OPUS`, `MP3`, `M4A/AAC`, `WAV`, `FLAC`, `WEBM`, `AIFF`; formats no provider accepts (`AMR`, `3GP`) are converted to WAV on the device. Large files go through the Gemini Files API.
+  **Videos too** (`MP4`, `MOV`, `MKV`, `WEBM`, `3GP`, `AVI` ...): only the sound is taken out on the phone (copied without re-encoding when possible) and sent; the picture never leaves your device.
 
 - **🔒 Local-first privacy:**
   History is stored only on your device, optionally locked behind the device screen lock (fingerprint, face or PIN). The API key is sent in a request header, never in the URL.
@@ -128,8 +129,9 @@ Designed with **Material Design 3** and an **AMOLED true-black** theme, with no 
 9. **📊 استهلاكك اليومي لكل نموذج:**
    عدد طلباتك اليوم لكل نموذج، والحد اليومي الحقيقي ونسبته متى ما أعلنته Google (ومن Groq بدقة)، ويظهر بهدوء في الإعدادات تحت اختيار النموذج.
 
-10. **📲 أي ملف صوتي ومن أي مكان:**
+10. **📲 أي ملف صوتي أو فيديو ومن أي مكان:**
     شارك مباشرة من واتساب وتليجرام ومسجلات الصوت ومدير الملفات، أو سجّل من داخل التطبيق. يدعم `OGG/OPUS` و`MP3` و`M4A/AAC` و`WAV` و`FLAC` و`WEBM` و`AIFF`، والصيغ التي لا يقبلها المزودون (`AMR` و`3GP`) تُحوَّل على الجهاز تلقائياً.
+    **والفيديو أيضاً** (`MP4` و`MOV` و`MKV` و`WEBM` و`3GP` و`AVI` وغيرها): يُستخرج الصوت فقط على جوالك (بدون إعادة ترميز متى أمكن) ويُرسل وحده، والصورة لا تغادر جهازك أبداً.
 
 11. **🔒 خصوصية وحماية:**
     السجل محفوظ على جهازك فقط، ويمكن قفله ببصمة الإصبع أو قفل الشاشة. مفتاح API يُرسل في ترويسة الطلب وليس في الرابط.

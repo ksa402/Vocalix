@@ -260,6 +260,106 @@ public class AudioDecoder {
         if (!muxStarted || out.length() < 1024) throw new Exception("AAC encoder produced no audio");
     }
 
+    /** True if the file has a video track (any container Android can read). */
+    public static boolean hasVideoTrack(File f) {
+        MediaExtractor ex = new MediaExtractor();
+        try {
+            ex.setDataSource(f.getAbsolutePath());
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                String m = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("video/")) return true;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            ex.release();
+        }
+        return false;
+    }
+
+    /**
+     * Takes only the sound out of a video, on the device. AAC audio (MP4/MOV/3GP from phones, WhatsApp,
+     * Telegram) is copied as is into an .m4a, Opus/Vorbis (WebM/MKV) into a .webm, both without re-encoding;
+     * any other codec is decoded and compressed to AAC. Returns the audio file, or throws if there is no sound.
+     */
+    public static File extractAudioFromVideo(File video, File outDir) throws Exception {
+        MediaExtractor ex = new MediaExtractor();
+        try {
+            ex.setDataSource(video.getAbsolutePath());
+            int track = -1;
+            MediaFormat fmt = null;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat f = ex.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) {
+                    track = i;
+                    fmt = f;
+                    break;
+                }
+            }
+            if (track < 0) throw new Exception("الفيديو لا يحتوي على صوت");
+            String mime = fmt.getString(MediaFormat.KEY_MIME);
+            int container = -1;
+            String ext = null;
+            if (MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime)) {
+                container = android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4;
+                ext = "m4a";
+            } else if (MediaFormat.MIMETYPE_AUDIO_OPUS.equals(mime) || MediaFormat.MIMETYPE_AUDIO_VORBIS.equals(mime)) {
+                container = android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM;
+                ext = "webm";
+            }
+            if (container >= 0) {
+                File out = new File(outDir, "video_audio." + ext);
+                try {
+                    remux(ex, track, fmt, out, container);
+                    if (out.length() > 1024) return out;
+                } catch (Exception e) {
+                    Log.w(TAG, "Remux failed, re-encoding: " + e.getMessage());
+                }
+            }
+        } finally {
+            ex.release();
+        }
+        // Other codecs: decode the sound and compress it to AAC.
+        File pcm = new File(outDir, "video_audio.pcm");
+        File out = new File(outDir, "video_audio.m4a");
+        try {
+            decodeFileToPcm(video, pcm);
+            if (pcm.length() < 3200) throw new Exception("الفيديو لا يحتوي على صوت مسموع");
+            encodePcmToM4a(pcm, 0, pcm.length() / 2, out);
+            return out;
+        } finally {
+            pcm.delete();
+        }
+    }
+
+    private static void remux(MediaExtractor ex, int track, MediaFormat fmt, File out, int container) throws Exception {
+        ex.selectTrack(track);
+        android.media.MediaMuxer mux = new android.media.MediaMuxer(out.getPath(), container);
+        boolean started = false;
+        try {
+            int t = mux.addTrack(fmt);
+            mux.start();
+            started = true;
+            int cap = fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE) ? fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : 1 << 20;
+            ByteBuffer buf = ByteBuffer.allocate(Math.max(cap, 64 * 1024));
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            while (true) {
+                buf.clear();
+                int size = ex.readSampleData(buf, 0);
+                if (size < 0) break;
+                info.offset = 0;
+                info.size = size;
+                info.presentationTimeUs = ex.getSampleTime();
+                info.flags = (ex.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                mux.writeSampleData(t, buf, info);
+                ex.advance();
+            }
+        } finally {
+            try { if (started) mux.stop(); } catch (Exception ignored) { }
+            mux.release();
+        }
+    }
+
     public static void convertPcmToWav(File pcmFile, File wavFile, int sampleRate, int channels) throws Exception {
         try (FileOutputStream wavFos = new FileOutputStream(wavFile);
              FileInputStream pcmFis = new FileInputStream(pcmFile)) {
