@@ -188,6 +188,78 @@ public class AudioDecoder {
         return ms;
     }
 
+    /**
+     * Encodes samples [startSample, endSample) of a 16 kHz mono PCM file to AAC-LC in an .m4a file
+     * (32 kbps: about 1.7 MB for 7 minutes, against 13 MB as WAV).
+     */
+    public static void encodePcmToM4a(File pcm, long startSample, long endSample, File out) throws Exception {
+        MediaFormat fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, TARGET_SAMPLE_RATE, 1);
+        fmt.setInteger(MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+        fmt.setInteger(MediaFormat.KEY_BIT_RATE, 32000);
+        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
+        MediaCodec enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+        android.media.MediaMuxer mux = null;
+        boolean muxStarted = false;
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(pcm, "r")) {
+            enc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            enc.start();
+            mux = new android.media.MediaMuxer(out.getPath(), android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int track = -1;
+            raf.seek(startSample * 2);
+            long remaining = (endSample - startSample) * 2;
+            long fedBytes = 0;
+            boolean inputDone = false;
+            byte[] tmp = new byte[16384];
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            while (true) {
+                if (!inputDone) {
+                    int in = enc.dequeueInputBuffer(0);
+                    if (in >= 0) {
+                        ByteBuffer buf = enc.getInputBuffer(in);
+                        int want = (int) Math.min(Math.min(buf.capacity(), tmp.length), remaining) & ~1;
+                        int got = want > 0 ? raf.read(tmp, 0, want) : -1;
+                        long ptsUs = fedBytes / 2 * 1000000L / TARGET_SAMPLE_RATE;
+                        if (got <= 0) {
+                            enc.queueInputBuffer(in, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        } else {
+                            buf.clear();
+                            buf.put(tmp, 0, got);
+                            enc.queueInputBuffer(in, 0, got, ptsUs, 0);
+                            fedBytes += got;
+                            remaining -= got;
+                        }
+                    }
+                }
+                int outIdx = enc.dequeueOutputBuffer(info, inputDone ? 10000 : 1000);
+                if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    track = mux.addTrack(enc.getOutputFormat());
+                    mux.start();
+                    muxStarted = true;
+                    continue;
+                }
+                if (outIdx < 0) continue;
+                ByteBuffer ob = enc.getOutputBuffer(outIdx);
+                if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) info.size = 0;
+                if (ob != null && info.size > 0 && muxStarted) {
+                    ob.position(info.offset);
+                    ob.limit(info.offset + info.size);
+                    mux.writeSampleData(track, ob, info);
+                }
+                enc.releaseOutputBuffer(outIdx, false);
+                if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+            }
+        } finally {
+            try { enc.stop(); } catch (Exception ignored) { }
+            enc.release();
+            if (mux != null) {
+                try { if (muxStarted) mux.stop(); } catch (Exception ignored) { }
+                mux.release();
+            }
+        }
+        if (!muxStarted || out.length() < 1024) throw new Exception("AAC encoder produced no audio");
+    }
+
     public static void convertPcmToWav(File pcmFile, File wavFile, int sampleRate, int channels) throws Exception {
         try (FileOutputStream wavFos = new FileOutputStream(wavFile);
              FileInputStream pcmFis = new FileInputStream(pcmFile)) {

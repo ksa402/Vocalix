@@ -71,6 +71,8 @@ public class VocalixAiClient {
         void onPartialChunk(String partialText);
         void onSuccess(String fullText);
         void onError(String error);
+        /** Optional: a short status line such as "preparing the recording" or "part 2 of 4 done". */
+        default void onProgress(String status) { }
     }
 
     public interface SummarizeCallback {
@@ -857,6 +859,7 @@ public class VocalixAiClient {
                     @Override public void onPartialChunk(String t) { outer.onPartialChunk(localizeSpeakerLabels(t)); }
                     @Override public void onSuccess(String t) { outer.onSuccess(localizeSpeakerLabels(t)); }
                     @Override public void onError(String e) { outer.onError(e); }
+                    @Override public void onProgress(String st) { outer.onProgress(st); }
                 };
 
                 if (PROVIDER_OPENAI.equalsIgnoreCase(p)) {
@@ -1135,18 +1138,25 @@ public class VocalixAiClient {
     private static final int CUT_SEARCH_SEC = 20;
     private static final int PCM_RATE = AudioDecoder.TARGET_SAMPLE_RATE;
 
+    /** Parts transcribed at the same time (well inside the free tier's requests-per-minute). */
+    private static final int PARALLEL_PARTS = 3;
+
     /**
-     * Decodes the recording to 16 kHz mono, cuts it at pauses into ~7-minute parts and transcribes them in order,
-     * giving each part the end of the previous text so speaker numbers stay the same. The model that worked for one
-     * part is used first for the next. If a later part fails, the text so far is still delivered with a note.
+     * Decodes the recording to 16 kHz mono, cuts it at pauses into ~7-minute parts, compresses each part to AAC
+     * (about the size of the original, so the upload stays small) and transcribes up to three parts at the same
+     * time, so a long call takes about as long as one part. Text appears in order as the parts stream in.
+     * A part that fails leaves a note in its place and the rest of the transcript (and the summary) still comes.
      * Returns false (caller falls back to one request) if the audio cannot be decoded on this device.
      */
     private static boolean transcribeGeminiInParts(File audioFile, double durSec, List<String> queue, boolean auto,
                                                    String apiKey, boolean splitSpeakers, TranscribeCallback callback) {
         File dir = appContext.getCacheDir();
         File pcm = new File(dir, "vx_parts.pcm");
-        File partWav = new File(dir, "vx_part.wav");
+        final List<File> temp = new ArrayList<>();
+        java.util.concurrent.ExecutorService pool = null;
         try {
+            callback.onProgress("جاري تجهيز المقطع الطويل...");
+            long t0 = System.currentTimeMillis();
             try {
                 AudioDecoder.decodeFileToPcm(audioFile, pcm);
             } catch (Exception e) {
@@ -1155,59 +1165,88 @@ public class VocalixAiClient {
             }
             long totalSamples = pcm.length() / 2;
             if (totalSamples < PCM_RATE * 60L) return false;
-            List<long[]> parts = planParts(pcm, totalSamples);
-            Log.i(TAG, "Long audio " + Math.round(durSec) + "s split into " + parts.size() + " parts");
+            final List<long[]> parts = planParts(pcm, totalSamples);
+            final int n = parts.size();
+            Log.i(TAG, "Long audio " + Math.round(durSec) + "s split into " + n + " parts, decoded in "
+                    + (System.currentTimeMillis() - t0) + " ms");
+            callback.onProgress("جاري تفريغ " + n + " أجزاء معاً...");
 
-            StringBuilder done = new StringBuilder();
-            int preferred = 0;
-            for (int pi = 0; pi < parts.size(); pi++) {
-                long start = parts.get(pi)[0], end = parts.get(pi)[1];
-                writeWavSlice(pcm, start, end, partWav);
-                JSONObject audioPart = new JSONObject().put("inlineData", new JSONObject()
-                        .put("mimeType", "audio/wav")
-                        .put("data", Base64.encodeToString(readAll(partWav), Base64.NO_WRAP)));
+            final String[] live = new String[n];
+            final String[] result = new String[n];
+            final String[] errors = new String[n];
+            final boolean[] fatal = {false};
+            final int[] finished = {0};
+            final Object lock = new Object();
 
-                String context = partContext(pi, parts.size(), start, end, done);
-                final String prefix = done.length() > 0 ? done.toString() + "\n\n" : "";
-                TranscribeCallback partCb = new TranscribeCallback() {
-                    @Override public void onPartialChunk(String t) { callback.onPartialChunk(prefix + t); }
-                    @Override public void onSuccess(String t) { }
-                    @Override public void onError(String e) { }
-                };
-
-                String text = null, lastError = null;
-                boolean fatal = false;
-                for (int k = 0; k < queue.size(); k++) {
-                    int qi = (preferred + k) % queue.size();
-                    String model = queue.get(qi);
-                    int retries = (!auto || k == queue.size() - 1) ? MAX_RETRIES : 0;
-                    Attempt a = geminiStreamWithRetries(model, audioPart, splitSpeakers, context, apiKey, partCb, retries, 180000);
-                    if (a.text != null) {
-                        text = a.text;
-                        preferred = qi;
-                        break;
+            pool = java.util.concurrent.Executors.newFixedThreadPool(Math.min(PARALLEL_PARTS, n));
+            List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                final int pi = i;
+                futures.add(pool.submit(() -> {
+                    try {
+                        if (fatal[0]) return;
+                        long start = parts.get(pi)[0], end = parts.get(pi)[1];
+                        JSONObject audioPart = encodePart(pcm, start, end, new File(dir, "vx_part_" + pi), temp);
+                        String context = partContext(pi, n, start, end);
+                        TranscribeCallback partCb = new TranscribeCallback() {
+                            @Override public void onPartialChunk(String t) {
+                                synchronized (lock) {
+                                    live[pi] = t;
+                                    callback.onPartialChunk(joinParts(live));
+                                }
+                            }
+                            @Override public void onSuccess(String t) { }
+                            @Override public void onError(String e) { }
+                        };
+                        String lastError = null;
+                        for (int k = 0; k < queue.size() && !fatal[0]; k++) {
+                            String model = queue.get(k);
+                            int retries = (!auto || k == queue.size() - 1) ? MAX_RETRIES : 0;
+                            Attempt a = geminiStreamWithRetries(model, audioPart, splitSpeakers, context, apiKey, partCb, retries, 180000);
+                            if (a.text != null) {
+                                synchronized (lock) {
+                                    result[pi] = a.text;
+                                    live[pi] = a.text;
+                                }
+                                return;
+                            }
+                            lastError = a.error;
+                            if (a.fatal) fatal[0] = true;
+                            if (a.fatal || !auto) break;
+                        }
+                        errors[pi] = lastError != null ? lastError : "تعذر تفريغ هذا الجزء.";
+                    } catch (Throwable t) {
+                        errors[pi] = t.getMessage();
+                    } finally {
+                        synchronized (lock) {
+                            finished[0]++;
+                            if (finished[0] < n) callback.onProgress("تم تفريغ " + finished[0] + " من " + n + " أجزاء...");
+                        }
                     }
-                    lastError = a.error;
-                    if (a.fatal || !auto) {
-                        fatal = a.fatal;
-                        break;
-                    }
-                }
-                if (text == null) {
-                    if (done.length() == 0) {
-                        callback.onError(lastError != null ? lastError : "تعذر التفريغ عبر Gemini.");
-                    } else {
-                        callback.onSuccess(done.toString().trim() + "\n\n⚠️ تعذر تفريغ الجزء من الدقيقة "
-                                + (start / PCM_RATE / 60) + " إلى نهاية التسجيل: " + lastError);
-                    }
-                    return true;
-                }
-                if (done.length() > 0) done.append("\n\n");
-                done.append(stripRepeatedOpening(done, text));
-                callback.onPartialChunk(done.toString());
-                if (fatal) break;
+                }));
             }
-            callback.onSuccess(done.toString().trim());
+            for (java.util.concurrent.Future<?> f : futures) {
+                try { f.get(); } catch (Exception ignored) { }
+            }
+            Log.i(TAG, "Parts finished in " + (System.currentTimeMillis() - t0) + " ms");
+
+            StringBuilder out = new StringBuilder();
+            int ok = 0;
+            String firstError = null;
+            for (int i = 0; i < n; i++) {
+                if (out.length() > 0) out.append("\n\n");
+                if (result[i] != null) {
+                    out.append(result[i].trim());
+                    ok++;
+                } else {
+                    if (firstError == null) firstError = errors[i];
+                    out.append("⚠️ تعذر تفريغ الجزء من الدقيقة ").append(parts.get(i)[0] / PCM_RATE / 60)
+                            .append(" إلى ").append((parts.get(i)[1] + PCM_RATE - 1) / PCM_RATE / 60)
+                            .append(": ").append(errors[i]);
+                }
+            }
+            if (ok == 0) callback.onError(firstError != null ? firstError : "تعذر التفريغ عبر Gemini.");
+            else callback.onSuccess(out.toString().trim());
             return true;
         } catch (OutOfMemoryError e) {
             Log.w(TAG, "Out of memory while splitting", e);
@@ -1216,34 +1255,50 @@ public class VocalixAiClient {
             Log.w(TAG, "Part transcription failed", e);
             return false;
         } finally {
+            if (pool != null) pool.shutdownNow();
             pcm.delete();
-            partWav.delete();
+            for (File f : temp) f.delete();
         }
     }
 
-    private static String partContext(int pi, int count, long start, long end, StringBuilder done) {
+    private static String joinParts(String[] live) {
         StringBuilder sb = new StringBuilder();
-        sb.append("This audio is part ").append(pi + 1).append(" of ").append(count)
-                .append(" of one longer recording (minute ").append(start / PCM_RATE / 60)
-                .append(" to ").append((end + PCM_RATE - 1) / PCM_RATE / 60).append("). Transcribe this part completely, to its very end.");
-        if (done.length() > 0) {
-            String tail = done.length() > 600 ? done.substring(done.length() - 600) : done.toString();
-            sb.append("\nThe transcript of the previous part ended with:\n\"\"\"\n").append(tail).append("\n\"\"\"\n")
-                    .append("Continue from there. Keep the same speaker numbers for the same voices. Do not repeat the text above.");
+        for (String t : live) {
+            if (t == null || t.trim().isEmpty()) continue;
+            if (sb.length() > 0) sb.append("\n\n");
+            sb.append(t.trim());
         }
         return sb.toString();
     }
 
-    /** Drops a first line that only repeats the end of the previous part (models sometimes echo the context). */
-    private static String stripRepeatedOpening(StringBuilder done, String text) {
-        String t = text.trim();
-        int nl = t.indexOf('\n');
-        String first = (nl > 0 ? t.substring(0, nl) : t).trim();
-        if (first.length() > 12 && done.length() > 0) {
-            String tail = done.length() > 800 ? done.substring(done.length() - 800) : done.toString();
-            if (tail.contains(first) && nl > 0) return t.substring(nl + 1).trim();
+    /** Compresses one part to AAC (m4a); falls back to WAV if this device has no usable encoder. */
+    private static JSONObject encodePart(File pcm, long start, long end, File base, List<File> temp) throws Exception {
+        File m4a = new File(base.getPath() + ".m4a");
+        synchronized (temp) { temp.add(m4a); }
+        String mime = "audio/m4a";
+        File f = m4a;
+        try {
+            AudioDecoder.encodePcmToM4a(pcm, start, end, m4a);
+        } catch (Exception e) {
+            Log.w(TAG, "AAC encode failed, using WAV: " + e.getMessage());
+            f = new File(base.getPath() + ".wav");
+            synchronized (temp) { temp.add(f); }
+            writeWavSlice(pcm, start, end, f);
+            mime = "audio/wav";
         }
-        return t;
+        return new JSONObject().put("inlineData", new JSONObject()
+                .put("mimeType", mime)
+                .put("data", Base64.encodeToString(readAll(f), Base64.NO_WRAP)));
+    }
+
+    private static String partContext(int pi, int count, long start, long end) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("This audio is part ").append(pi + 1).append(" of ").append(count)
+                .append(" of one longer recording (minute ").append(start / PCM_RATE / 60)
+                .append(" to ").append((end + PCM_RATE - 1) / PCM_RATE / 60)
+                .append("). Transcribe this part completely, from its first word to its very end, without summarizing.");
+        if (pi > 0) sb.append(" The conversation started in earlier parts: keep numbering speakers by voice, starting with the main speakers as Speaker 1 and Speaker 2.");
+        return sb.toString();
     }
 
     /** Splits [0,total) into parts of about PART_SEC, each cut moved to the quietest 50 ms before the target point. */

@@ -1738,7 +1738,17 @@ public class MainActivity extends Activity {
             public void onPartialChunk(String partialText) {
                 runOnUiThread(() -> {
                     setResultTextKeepingScroll(partialText);
-                    tvStatus.setText(R.string.status_transcribing);
+                    if (!statusFromProgress) tvStatus.setText(R.string.status_transcribing);
+                });
+            }
+
+            private boolean statusFromProgress = false;
+
+            @Override
+            public void onProgress(String status) {
+                runOnUiThread(() -> {
+                    statusFromProgress = true;
+                    tvStatus.setText(status);
                 });
             }
 
