@@ -174,4 +174,5 @@
     <string name="accuracy_note">قد لا تكون النتيجة دقيقة 100%%، فهي تعتمد على النموذج ووضوح الصوت وجودته.</string>
     <string name="status_extracting_video_audio">جاري استخراج الصوت من الفيديو...</string>
     <string name="video_audio_failed">تعذر استخراج الصوت من الفيديو:</string>
+    <string name="player_title">التسجيل الصوتي</string>
 </resources>

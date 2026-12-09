@@ -1896,10 +1896,6 @@ public class MainActivity extends Activity {
             if (tvSummaryContent != null) tvSummaryContent.setText("");
         }
 
-        // A new transcription replaces the previous recording on screen.
-        if (homePlayer != null) homePlayer.release();
-        homeTimed = null;
-
         NotificationHelper.showTranscribingNotification(this);
 
         String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
@@ -1943,7 +1939,13 @@ public class MainActivity extends Activity {
                     // Save to history (if enabled); with "keep audio" the recording is stored with it
                     boolean keep = prefs.getBoolean(KEY_KEEP_AUDIO, false) || prefs.getBoolean(KEY_FOLLOW_ALONG, false);
                     File saved = HistoryManager.saveTranscript(MainActivity.this, text, null, keep ? currentRawAudioFile : null);
-                    if (keep) showHomePlayer(saved != null ? saved : currentRawAudioFile);
+                    if (keep) {
+                        if (homePlayer != null && homePlayer.isLoaded()) {
+                            homePlayer.setTimedText(etResult, homeTimed); // keep playing where the user is
+                        } else {
+                            showHomePlayer(saved != null ? saved : currentRawAudioFile);
+                        }
+                    }
                 });
             }
 
@@ -2190,6 +2192,13 @@ public class MainActivity extends Activity {
     }
 
     private void showAudioMetaAndTranscribe(String infoSuffix) {
+        // New recording: replace the previous one in the player, and with "keep audio" show it right away
+        // so it can be played while the transcription runs.
+        if (homePlayer != null) homePlayer.release();
+        homeTimed = null;
+        if (prefs.getBoolean(KEY_KEEP_AUDIO, false) || prefs.getBoolean(KEY_FOLLOW_ALONG, false)) {
+            showHomePlayer(currentRawAudioFile);
+        }
         long sizeKb = currentRawAudioFile.length() / 1024;
         String info = getString(R.string.file_size_info, sizeKb);
         tvAudioInfo.setText(infoSuffix != null ? info + " (" + infoSuffix + ")" : info);

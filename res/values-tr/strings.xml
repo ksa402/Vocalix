@@ -170,4 +170,5 @@ Devam etmek istediğinize emin misiniz?</string>
     <string name="accuracy_note">Results may not be 100%% accurate; they depend on the model and on how clear the audio is.</string>
     <string name="status_extracting_video_audio">Extracting the audio from the video...</string>
     <string name="video_audio_failed">Could not extract the audio from the video:</string>
+    <string name="player_title">Recording</string>
 </resources>
