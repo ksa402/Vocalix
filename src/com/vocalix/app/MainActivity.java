@@ -333,9 +333,9 @@ public class MainActivity extends Activity {
         navIconSettings = findViewById(R.id.navIconSettings);
         navLabelSettings = findViewById(R.id.navLabelSettings);
 
-        if (navItemHome != null) navItemHome.setOnClickListener(v -> switchTab(TAB_HOME));
-        if (navItemHistory != null) navItemHistory.setOnClickListener(v -> switchTab(TAB_HISTORY));
-        if (navItemSettings != null) navItemSettings.setOnClickListener(v -> switchTab(TAB_SETTINGS));
+        if (navItemHome != null) navItemHome.setOnClickListener(v -> onNavTap(TAB_HOME));
+        if (navItemHistory != null) navItemHistory.setOnClickListener(v -> onNavTap(TAB_HISTORY));
+        if (navItemSettings != null) navItemSettings.setOnClickListener(v -> onNavTap(TAB_SETTINGS));
 
         tvStatus = findViewById(R.id.tvStatus);
         tvAudioInfo = findViewById(R.id.tvAudioInfo);
@@ -546,6 +546,27 @@ public class MainActivity extends Activity {
         }
         String[] words = trimmed.split("\\s+");
         tvWordCount.setText(getString(R.string.words_count, words.length, trimmed.length()));
+    }
+
+    /** Tapping the tab you are already on scrolls it back to the top; any other tab switches as before. */
+    private void onNavTap(int tab) {
+        if (tab == currentTab) {
+            scrollTabToTop(tab);
+        } else {
+            switchTab(tab);
+        }
+    }
+
+    private void scrollTabToTop(int tab) {
+        if (tab == TAB_HOME && tabHomeContainer instanceof android.widget.ScrollView) {
+            ((android.widget.ScrollView) tabHomeContainer).smoothScrollTo(0, 0);
+        } else if (tab == TAB_HISTORY && lvHistory != null) {
+            if (lvHistory.getFirstVisiblePosition() > 15) lvHistory.setSelection(0);
+            else lvHistory.smoothScrollToPositionFromTop(0, 0, 250);
+        } else if (tab == TAB_SETTINGS) {
+            View sv = findViewById(R.id.settingsScroll);
+            if (sv instanceof android.widget.ScrollView) ((android.widget.ScrollView) sv).smoothScrollTo(0, 0);
+        }
     }
 
     public void switchTab(int tab) {
