@@ -2,7 +2,7 @@
 
 # 🎙️ Vocalix AI
 ### Next-Gen Multilingual Audio Transcription & Intelligence Engine for Android
-**Smart Speaker Diarization • Real-Time SSE Streaming • Multi-Model Auto-Failover • Biometric Privacy**
+**Accurate Transcription • Translate to 60+ Languages • Speaker Diarization • Live Model Health Checks • Long Recordings • Biometric Privacy**
 
 ---
 
@@ -31,95 +31,128 @@
 
 ---
 
+## 📥 Download / التحميل
+
+Get the latest APK from the [**Releases page**](https://github.com/ksa402/Vocalix/releases/latest) (`Vocalix.apk`). Each release is signed with the same key, so it installs as an update over the previous version.
+
+حمّل أحدث نسخة من [**صفحة الإصدارات**](https://github.com/ksa402/Vocalix/releases/latest) (`Vocalix.apk`). كل الإصدارات موقّعة بنفس المفتاح، فتُثبَّت تحديثاً فوق النسخة السابقة.
+
+---
+
 ## 🇬🇧 Overview
 
-**Vocalix AI** is an ultra-fast, privacy-first native Android audio transcription and voice intelligence application. Using Google Gemini, OpenAI Whisper, or Groq Cloud, Vocalix turns voice recordings, lectures, meetings, and WhatsApp/Telegram audio notes into formatted text. Anthropic Claude can be used to summarize text. Audio and text are sent to the provider you choose for processing.
+**Vocalix AI** is a fast, privacy-first native Android app that turns voice notes, calls, lectures and meetings into clean, formatted text with an AI summary. It works with **Google Gemini**, **OpenAI** and **Groq** for transcription, and **Anthropic Claude** for summaries. Audio and text are sent only to the provider you choose; history stays on your device.
 
-Designed with a modern **Material Design 3** philosophy and **AMOLED True-Black** theme, Vocalix provides a distraction-free experience with zero bloat and complete user control over API keys and local data.
+Designed with **Material Design 3** and an **AMOLED true-black** theme, with no bloat and full control over your API keys and data.
 
 ### ✨ Key Features
 
-- **⚡ Real-Time SSE Streaming Transcription:**
-  With Gemini, text streams onto the screen as it is generated via Server-Sent Events (`streamGenerateContent?alt=sse`). No waiting for long recordings to finish before seeing results.
+- **🎯 Accurate or Fast transcription:**
+  A *Transcription quality* setting. **Accurate** (default) lets the model think more, prefers Gemini Flash over Flash-Lite, and tells it to resolve misheard words from the conversation's context, write names and numbers correctly and keep the dialect as spoken. **Fast** answers quicker with less checking.
 
-- **👥 Native Speaker Diarization:**
-  Accurately detects and separates multiple speakers on individual conversational lines formatted in the speaker's native language (e.g., *Speaker 1 / Speaker 2*, *المتحدث 1 / المتحدث 2*).
+- **🌍 Output language (transcribe + translate):**
+  Keep **Auto** to get the text in the language actually spoken, or pick one of **60+ languages** (Arabic, English, Chinese Simplified/Traditional, Cantonese, Japanese, Korean, Hindi, Urdu, Bengali, Punjabi, Spanish, Portuguese and Brazilian Portuguese, French, German, Turkish, Persian, Indonesian and many more). Any recording then comes back, transcript and summary, in that language.
 
-- **🔄 Smart Multi-Model Auto-Failover:**
-  In Auto mode, if a Gemini model hits a rate limit or quota cap (429) or is unavailable, Vocalix retries briefly and then moves on to the next model. The model list is read live from your account (Gemini `models.list`, OpenAI, Groq and Claude model endpoints), filtered to models that accept audio, refreshed automatically every few hours, and fastest high-quota models (Flash-Lite, Flash) are tried first.
+- **🧠 Live model list with health checks:**
+  Models are read from your own account (Gemini `models.list`, OpenAI, Groq, Claude), filtered to models that accept audio, and refreshed automatically. Each Gemini model is checked with a tiny request and marked ✅ working, 🔒 locked on your key, ⏳ out of quota today, ⚠️ busy or ❌ shut down, with a **Check models now** button. Models the provider removes are dropped and Auto mode takes over.
 
-- **📲 Universal Audio Ingestion & Instant Share Sheet:**
-  - One-tap share directly from **WhatsApp**, **Telegram**, voice recorder apps, and file managers.
-  - Built-in live audio recorder with waveform playback preview.
-  - Support for all major audio formats (`OGG`, `OPUS`, `MP3`, `M4A`, `WAV`, `AAC`, `FLAC`, `AMR`).
+- **🔄 Smart Auto mode:**
+  Picks the best working model for each recording: Flash-Lite for short clips in Fast mode, Flash for long recordings or Accurate mode, skipping models whose output limit is too small. A busy or rate-limited model is skipped at once for the next one, with retries on 429/5xx only where they help.
 
-- **💡 AI Executive Summary:**
-  Automatically generates concise, actionable bullet points and key takeaways from any transcribed audio meeting or voice note.
+- **⏱️ Long recordings, complete:**
+  Recordings over 10 minutes are cut at silent moments into ~7-minute parts, compressed to AAC and transcribed **three at a time**, then joined into one transcript. A long call takes about as long as one part, and a failed part never loses the rest.
 
-- **🔒 Local-First Biometric Security:**
-  All history and scripts are kept 100% locally on your device. Optionally lock the history tab behind your device screen lock (fingerprint, face, or PIN, depending on the device).
+- **⚡ Real-time streaming:**
+  With Gemini, text appears as it is generated (`streamGenerateContent?alt=sse`). The screen stays where you are; it does not scroll on its own.
 
-- **💾 Multi-Format Export & History Backup:**
-  - Export transcripts and summaries directly to `PDF` and `TXT`.
-  - Back up and restore your history as a JSON file to move it between devices. The backup file is not encrypted, so store it somewhere safe.
+- **👥 Speaker diarization:**
+  Every speaker on a separate line, labelled in the output language (*المتحدث 1 / المتحدث 2*, *Speaker 1 / Speaker 2*). English labels on Arabic text are corrected automatically.
 
-- **🌍 12+ Localized Languages:**
-  Fully localized interface in Arabic, English, Spanish, French, German, Japanese, Korean, Portuguese, Russian, Turkish, Urdu, and Persian.
+- **💡 AI summary on top:**
+  Concise bullet points with key points, decisions and action items, shown **above** the transcript on the home screen and in history. **Bold**, bullets and headings are rendered properly, and copying or exporting gives clean text without asterisks.
 
-- **🔋 Screen-Off Processing:**
+- **📊 Daily usage per model:**
+  Requests per model per day, with the real daily limit and percentage once Google reports it (Groq reports it exactly). Shown quietly in Settings, under the model picker.
+
+- **📲 Any audio, from anywhere:**
+  Share straight from **WhatsApp**, **Telegram**, recorders or file managers, or record inside the app. `OGG/OPUS`, `MP3`, `M4A/AAC`, `WAV`, `FLAC`, `WEBM`, `AIFF`; formats no provider accepts (`AMR`, `3GP`) are converted to WAV on the device. Large files go through the Gemini Files API.
+
+- **🔒 Local-first privacy:**
+  History is stored only on your device, optionally locked behind the device screen lock (fingerprint, face or PIN). The API key is sent in a request header, never in the URL.
+
+- **💾 Export & backup:**
+  Export transcripts and summaries to `PDF` and `TXT`. Back up and restore history as a JSON file (not encrypted, so keep it somewhere safe).
+
+- **🌐 13 interface languages:**
+  Arabic, English, Spanish, French, German, Portuguese, Russian, Turkish, Persian, Urdu, Chinese, Japanese and Korean.
+
+- **🔋 Screen-off processing:**
   Optional progress notification and a wake lock (up to 10 minutes) so a job can continue while the screen is off. The app does not run a foreground service, so Android may still stop it in the background.
 
 ---
 
 ## 🇸🇦 نظرة عامة عن التطبيق
 
-**Vocalix AI** هو تطبيق أندرويد متطور واحترافي لتحويل الصوت إلى نص وتلخيص الملاحظات الصوتية والمحادثات عبر Google Gemini أو OpenAI Whisper أو Groq، مع إمكانية استخدام Claude للتلخيص. يُرسل الصوت والنص إلى المزوّد الذي تختاره لمعالجتهما.
+**Vocalix AI** تطبيق أندرويد سريع يحافظ على خصوصيتك، يحوّل الرسائل الصوتية والمكالمات والمحاضرات والاجتماعات إلى نص منسّق مع ملخص ذكي. يعمل مع **Google Gemini** و**OpenAI** و**Groq** للتفريغ، و**Anthropic Claude** للتلخيص. يُرسَل الصوت والنص فقط إلى المزوّد الذي تختاره، ويبقى السجل على جهازك.
 
-تم تصميم التطبيق بواجهة **Material You (Material 3)** عصرية تدعم الوضع الداكن الحقيقي **(AMOLED Pitch Black)** بالكامل، ومصمم ليكون فائق السرعة، خفيف الحجم، ويحمي خصوصية المستخدم تماماً.
+واجهة **Material 3** مع وضع داكن حقيقي **(AMOLED)**، بدون إضافات مزعجة، وتحكم كامل بمفاتيحك وبياناتك.
 
-### 🌟 أبرز المميزات والقدرات
+### 🌟 أبرز المميزات
 
-1. **⚡ البث والتدفق المباشر للنص (Real-time SSE Streaming):**
-   عند استخدام Gemini تظهر الكلمات والفقرات على الشاشة أولاً بأول أثناء معالجة الصوت دون الحاجة للانتظار حتى ينتهي التسجيل.
+1. **🎯 تفريغ دقيق أو سريع:**
+   خيار «دقة التفريغ» في الإعدادات. **دقيق** (الافتراضي): النموذج يفكر أكثر، ويفضّل Flash على Flash-Lite، ويصحح الكلمات اللي سمعها غلط حسب سياق الكلام، ويكتب الأسماء والأرقام صح، ويحافظ على اللهجة. **سريع**: نتيجة أسرع بتدقيق أقل.
 
-2. **👥 تمييز وفصل المتحدثين (Speaker Diarization):**
-   يتعرف الذكاء الاصطناعي على نبرات المتحدثين ويفصل كل شخص في سطر مستقل مع تسميته بلغته المنطوقة (*المتحدث 1: ...*، *المتحدث 2: ...*).
+2. **🌍 لغة النص الناتج (تفريغ + ترجمة):**
+   خلّه على **تلقائي** ليطلع النص بلغة الكلام نفسها، أو اختر واحدة من **أكثر من 60 لغة** (العربية، الإنجليزية، الصينية المبسطة والتقليدية، الكانتونية، اليابانية، الكورية، الهندية، الأردية، البنغالية، البنجابية، الإسبانية، البرتغالية والبرازيلية، الفرنسية، الألمانية، التركية، الفارسية، الإندونيسية وغيرها)، وأي مقطع يرجع نصه وملخصه بهذه اللغة.
 
-3. **🔄 التبديل الذكي التلقائي عند استهلاك الحصة (Smart Auto-Failover):**
-   في الوضع التلقائي، إذا وصل أحد نماذج Gemini إلى حد الاستخدام (خطأ 429) أو كان غير متاح، ينتقل التطبيق إلى النموذج التالي في القائمة.
+3. **🧠 قائمة نماذج حيّة مع فحص لكل نموذج:**
+   النماذج تُجلب من حسابك مباشرة وتُعرض فقط التي تقبل الصوت، وتتحدث تلقائياً. كل نموذج Gemini يُفحص بطلب صغير ويظهر بجانبه: ✅ يعمل، 🔒 مقفل على مفتاحك، ⏳ انتهت حصة اليوم، ⚠️ مشغول، ❌ متوقف، مع زر **فحص النماذج الآن**. النموذج الذي يحذفه المزود يختفي ويتحول الاختيار للوضع التلقائي.
 
-4. **📲 دعم المشاركة المباشرة من واتساب وتليجرام:**
-   يمكنك تحديد أي رسالة صوتية (Voice Note) في واتساب أو تليجرام واختيار "مشاركة" ثم "تفريغ الصوت" ليبدأ فوراً.
+4. **🔄 وضع تلقائي ذكي:**
+   يختار أفضل نموذج يعمل لكل مقطع: Flash-Lite للمقاطع القصيرة في الوضع السريع، وFlash للتسجيلات الطويلة أو الوضع الدقيق، ويتجاوز النماذج التي لا يكفي حدها لطول النص. إذا كان النموذج مشغولاً أو وصل حده ينتقل فوراً للتالي.
 
-5. **🎙️ مسجل صوتي مدمج ومعاينة سريعة:**
-   تسجيل الصوت مباشرة من داخل التطبيق مع مشغل صوتي مصغر للتحقق قبل التفريغ.
+5. **⏱️ التسجيلات الطويلة تُفرَّغ كاملة:**
+   التسجيل الأطول من 10 دقائق يُقسَّم عند لحظات الصمت إلى أجزاء (حوالي 7 دقائق)، تُضغط وتُفرَّغ **3 أجزاء معاً** ثم تُدمج في نص واحد. المكالمة الطويلة تأخذ تقريباً وقت جزء واحد، وفشل جزء لا يضيّع الباقي.
 
-6. **💡 تلخيص ذكي للمحتوى (Smart AI Summary):**
-   استخراج ملخص تنفيذي ونقاط رئيسية سريعة فور اكتمال التفريغ لمساعدتك في فهم المحتوى فوراً.
+6. **⚡ النص يظهر مباشرة:**
+   مع Gemini تظهر الكلمات أولاً بأول أثناء المعالجة، والشاشة تبقى في مكانها ولا تنزل وحدها.
 
-7. **🔒 حماية السجل بقفل الجهاز:**
-   بياناتك وسجلاتك محفوظة محلياً بالكامل على جهازك، مع إمكانية قفل السجل ببصمة الإصبع أو رمز قفل الشاشة.
+7. **👥 فصل المتحدثين:**
+   كل متحدث في سطر مستقل بتسمية بلغة النص (*المتحدث 1: ...*، *المتحدث 2: ...*)، وتُصحَّح تلقائياً أي تسمية إنجليزية تظهر في نص عربي.
 
-8. **📤 خيارات تصدير ونسخ احتياطي شاملة:**
-   تصدير النصوص والملخصات بصيغ `PDF` و `TXT` المنسقة، مع نسخ احتياطي واستعادة للسجل بملف JSON (غير مشفّر، فاحفظه في مكان آمن).
+8. **💡 ملخص ذكي فوق النص:**
+   نقاط مختصرة بالأفكار الرئيسية والقرارات والمهام، يظهر **فوق** النص المفرغ في الرئيسية والسجل. الخط العريض والنقاط والعناوين تظهر منسقة، والنسخ والتصدير بدون نجوم.
 
-9. **🌍 دعم أكثر من 12 لغة عالمية:**
-   واجهة تدعم العربية، الإنجليزية، الفرنسية، الإسبانية، الألمانية، التركية، وغيرها.
+9. **📊 استهلاكك اليومي لكل نموذج:**
+   عدد طلباتك اليوم لكل نموذج، والحد اليومي الحقيقي ونسبته متى ما أعلنته Google (ومن Groq بدقة)، ويظهر بهدوء في الإعدادات تحت اختيار النموذج.
+
+10. **📲 أي ملف صوتي ومن أي مكان:**
+    شارك مباشرة من واتساب وتليجرام ومسجلات الصوت ومدير الملفات، أو سجّل من داخل التطبيق. يدعم `OGG/OPUS` و`MP3` و`M4A/AAC` و`WAV` و`FLAC` و`WEBM` و`AIFF`، والصيغ التي لا يقبلها المزودون (`AMR` و`3GP`) تُحوَّل على الجهاز تلقائياً.
+
+11. **🔒 خصوصية وحماية:**
+    السجل محفوظ على جهازك فقط، ويمكن قفله ببصمة الإصبع أو قفل الشاشة. مفتاح API يُرسل في ترويسة الطلب وليس في الرابط.
+
+12. **📤 تصدير ونسخ احتياطي:**
+    تصدير النص والملخص بصيغ `PDF` و`TXT`، ونسخ احتياطي واستعادة للسجل بملف JSON (غير مشفّر، فاحفظه في مكان آمن).
+
+13. **🌐 الواجهة بـ 13 لغة:**
+    العربية، الإنجليزية، الإسبانية، الفرنسية، الألمانية، البرتغالية، الروسية، التركية، الفارسية، الأردية، الصينية، اليابانية، الكورية.
 
 ---
 
 ## 🛠️ Architecture & Tech Stack
 
-- **Platform:** Native Android (Min SDK: 26 / Android 8.0 Oreo, Target SDK: 34 / Android 14)
-- **Language:** Clean Java (Java 8 bytecode compatibility)
-- **Networking:** Native `HttpURLConnection` with Server-Sent Events (SSE) streaming & zero heavy third-party networking bloat
-- **Design System:** Material Design 3, Dynamic Dark / AMOLED Pitch Black, Custom Animated Switches & Wavy Progress Bars
+- **Platform:** Native Android (Min SDK 26 / Android 8.0, Target SDK 34 / Android 14)
+- **Language:** Java (Java 8 source level), no third-party libraries
+- **Networking:** `HttpURLConnection` with SSE streaming, header-based API keys, retries with backoff that honour `retryDelay` / `Retry-After`
+- **Audio:** `MediaExtractor` / `MediaCodec` decoding to 16 kHz mono, silence-aware splitting, AAC encoding with `MediaMuxer` for long recordings
+- **Design System:** Material Design 3, Dark / AMOLED Pitch Black, custom animated switches and wavy progress bars
 - **AI Integrations:**
-  - **Google Gemini:** Multimodal Audio Ingestion (`v1beta` / `v1` SSE streams)
-  - **OpenAI:** Whisper API (`/v1/audio/transcriptions`)
-  - **Anthropic Claude:** Messages API (`/v1/messages`) for analytical summarization
-  - **Groq Cloud:** Ultra-low-latency Whisper-Large-v3
-- **Local Storage:** Android `SharedPreferences` for settings and history, with an optional screen-lock prompt for the history tab
+  - **Google Gemini:** `generateContent` / `streamGenerateContent` (SSE) with inline audio or the Files API (resumable upload), per-generation thinking settings, `models.list` with paging
+  - **OpenAI:** `/v1/audio/transcriptions` (Whisper and `*-transcribe` models), chat models for summaries and translation
+  - **Groq:** Whisper Large v3 / Turbo transcription, chat models for summaries and translation
+  - **Anthropic Claude:** Messages API (`/v1/messages`) for summaries
+- **Local Storage:** `SharedPreferences` for settings, history, model lists, model health and daily usage
 
 ---
 
@@ -151,8 +184,8 @@ The resulting signed APK will be output as `Vocalix.apk`.
 Vocalix utilizes official developer APIs. You can obtain a **100% Free** Google Gemini API key:
 1. Visit [Google AI Studio](https://aistudio.google.com/app/apikey).
 2. Sign in with your Google Account and click **Create API Key**.
-3. Open **Vocalix Settings**, paste your key, and tap **Test Key & Verify Models**.
-4. Google's free tier has daily request limits; check Google AI Studio for the current values.
+3. Open **Vocalix Settings**, paste your key, and tap **Test Key & Verify Models**: every model is checked and marked working, locked, or out of quota.
+4. Google's free tier has daily request limits that differ per model. Vocalix shows your usage per model in Settings, and Auto mode moves to another model when one runs out.
 
 ---
 
