@@ -150,19 +150,32 @@ public class VocalixAiClient {
      * Fails, instead of silently falling back to an old list, when the key or network is not working.
      */
     public static void fetchAvailableModels(String provider, String apiKey, ModelListCallback callback) {
+        checkModels(provider, apiKey, false, callback);
+    }
+
+    /**
+     * Loads the live list, then health-checks each model with one tiny request so the list shows which
+     * models really work on this key (locked, out of quota today or shut down are marked and skipped by Auto).
+     * Statuses are cached: only models with no recent result are probed unless {@code forceProbe} is set.
+     * The callback receives the models ordered working-first.
+     */
+    public static void checkModels(String provider, String apiKey, boolean forceProbe, ModelListCallback callback) {
         new Thread(() -> {
             if (apiKey == null || apiKey.trim().isEmpty()) {
                 callback.onResult(false, "يرجى إدخال مفتاح API أولاً", Collections.<String>emptyList());
                 return;
             }
             try {
-                List<String> models = loadModelsLive(provider, apiKey.trim());
+                String key = apiKey.trim();
+                List<String> models = loadModelsLive(provider, key);
                 String name = providerDisplayName(provider);
                 if (models.isEmpty()) {
                     callback.onResult(false, "المفتاح يعمل، لكن لا توجد في حساب " + name + " نماذج تدعم هذه المهمة.", models);
-                } else {
-                    callback.onResult(true, "تم فحص مفتاح " + name + " بنجاح! (" + models.size() + " نموذج متوفر)", models);
+                    return;
                 }
+                if (PROVIDER_GEMINI.equalsIgnoreCase(provider)) probeGeminiModels(key, models, forceProbe);
+                List<String> ordered = orderByHealth(provider, key, models);
+                callback.onResult(true, "تم فحص مفتاح " + name + " بنجاح!\n" + healthSummary(provider, key, ordered), ordered);
             } catch (ApiException e) {
                 callback.onResult(false, e.getMessage(), Collections.<String>emptyList());
             } catch (Exception e) {
@@ -207,6 +220,318 @@ public class VocalixAiClient {
         }
     }
 
+    // ==========================================
+    // Model health (does the model really work on this key?)
+    // ==========================================
+
+    public static final String ST_OK = "ok";             // answered a real request
+    public static final String ST_LOCKED = "locked";     // listed, but this key/tier has no quota for it (limit 0, permission)
+    public static final String ST_EXHAUSTED = "exhausted"; // today's quota used up; back after the daily reset
+    public static final String ST_BUSY = "busy";         // overloaded or per-minute limit; try again shortly
+    public static final String ST_GONE = "gone";         // shut down or not available to this key
+    public static final String ST_UNKNOWN = "unknown";   // answered with an unexpected error
+
+    private static final long HOUR = 60L * 60 * 1000;
+
+    private static synchronized JSONObject readHealth(String provider, String apiKey) {
+        SharedPreferences p = cachePrefs();
+        if (p == null) return new JSONObject();
+        try {
+            return new JSONObject(p.getString(cacheKey(provider, apiKey, "health"), "{}"));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    /** Records what a model did; each status expires so the model is checked again later. */
+    private static synchronized void setHealth(String provider, String apiKey, String model, String status) {
+        SharedPreferences p = cachePrefs();
+        if (p == null || model == null) return;
+        long now = System.currentTimeMillis();
+        long until;
+        switch (status) {
+            case ST_EXHAUSTED: until = nextPacificMidnight(); break; // Gemini quotas reset at midnight Pacific time
+            case ST_BUSY: until = now + 10L * 60 * 1000; break;
+            case ST_UNKNOWN: until = now + 6 * HOUR; break;
+            default: until = now + 24 * HOUR; break;
+        }
+        try {
+            JSONObject all = readHealth(provider, apiKey);
+            all.put(model, new JSONObject().put("s", status).put("until", until));
+            p.edit().putString(cacheKey(provider, apiKey, "health"), all.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static long nextPacificMidnight() {
+        java.util.Calendar c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("America/Los_Angeles"));
+        c.add(java.util.Calendar.DAY_OF_YEAR, 1);
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        c.set(java.util.Calendar.MINUTE, 5);
+        c.set(java.util.Calendar.SECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    /** Current known status of a model, or null when it has not been checked recently. */
+    public static String getModelHealth(String provider, String apiKey, String model) {
+        if (apiKey == null || apiKey.trim().isEmpty() || model == null) return null;
+        JSONObject e = readHealth(provider, apiKey.trim()).optJSONObject(model);
+        if (e == null || e.optLong("until", 0) < System.currentTimeMillis()) return null;
+        return e.optString("s", null);
+    }
+
+    private static int healthRank(String status) {
+        if (status == null) return 1;
+        switch (status) {
+            case ST_OK: return 0;
+            case ST_UNKNOWN: return 1;
+            case ST_BUSY: return 2;
+            case ST_EXHAUSTED: return 3;
+            case ST_LOCKED: return 4;
+            default: return 5;
+        }
+    }
+
+    /** Working models first, unchecked next, unusable ones last (kept only as a last resort). Stable within groups. */
+    public static List<String> orderByHealth(String provider, String apiKey, List<String> models) {
+        List<String> out = new ArrayList<>(models);
+        if (apiKey == null || apiKey.trim().isEmpty()) return out;
+        final Map<String, Integer> rank = new java.util.HashMap<>();
+        for (String m : out) rank.put(m, healthRank(getModelHealth(provider, apiKey, m)));
+        Collections.sort(out, (a, b) -> Integer.compare(rank.get(a), rank.get(b)));
+        return out;
+    }
+
+    private static boolean isUsable(String status) {
+        return status == null || ST_OK.equals(status) || ST_UNKNOWN.equals(status) || ST_BUSY.equals(status);
+    }
+
+    /** Short Arabic label for the model picker. */
+    public static String healthLabel(String status) {
+        if (status == null) return "❔ لم يُفحص بعد";
+        switch (status) {
+            case ST_OK: return "✅ يعمل";
+            case ST_LOCKED: return "🔒 مقفل على مفتاحك (غير متاح في باقتك)";
+            case ST_EXHAUSTED: return "⏳ انتهت حصة اليوم";
+            case ST_BUSY: return "⚠️ مشغول مؤقتاً";
+            case ST_GONE: return "❌ متوقف أو غير متاح";
+            default: return "❔ استجابة غير متوقعة";
+        }
+    }
+
+    private static String healthSummary(String provider, String apiKey, List<String> models) {
+        int ok = 0, locked = 0, exhausted = 0, other = 0;
+        for (String m : models) {
+            String st = getModelHealth(provider, apiKey, m);
+            if (ST_OK.equals(st)) ok++;
+            else if (ST_LOCKED.equals(st) || ST_GONE.equals(st)) locked++;
+            else if (ST_EXHAUSTED.equals(st)) exhausted++;
+            else other++;
+        }
+        if (!PROVIDER_GEMINI.equalsIgnoreCase(provider)) return models.size() + " نموذج متاح لحسابك.";
+        StringBuilder sb = new StringBuilder();
+        sb.append(ok).append(" يعمل");
+        if (exhausted > 0) sb.append("، ").append(exhausted).append(" انتهت حصته اليوم");
+        if (locked > 0) sb.append("، ").append(locked).append(" مقفل أو متوقف");
+        if (other > 0) sb.append("، ").append(other).append(" غير محسوم");
+        return sb.toString();
+    }
+
+    // ==========================================
+    // Daily usage per model
+    // ==========================================
+    // Gemini has no API that reports remaining quota, so requests are counted here per model per quota day
+    // (quotas reset at midnight Pacific time), and the real daily limit is learned from Google's own 429 error
+    // ("limit: N" on a PerDay quota). Groq returns its exact daily limit and remaining requests in headers.
+
+    private static final Pattern DAILY_LIMIT = Pattern.compile("limit:\\s*(\\d+)");
+
+    private static String quotaDay() {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("America/Los_Angeles"));
+        return f.format(new java.util.Date());
+    }
+
+    private static synchronized JSONObject readUsage(String provider, String apiKey) {
+        SharedPreferences p = cachePrefs();
+        JSONObject u = null;
+        try {
+            if (p != null) u = new JSONObject(p.getString(cacheKey(provider, apiKey, "usage"), "{}"));
+        } catch (Exception ignored) {
+        }
+        if (u == null) u = new JSONObject();
+        try {
+            if (!quotaDay().equals(u.optString("day"))) {
+                u = new JSONObject().put("day", quotaDay()).put("used", new JSONObject()).put("left", new JSONObject());
+            }
+            if (u.optJSONObject("used") == null) u.put("used", new JSONObject());
+            if (u.optJSONObject("left") == null) u.put("left", new JSONObject());
+            if (u.optJSONObject("limit") == null) u.put("limit", new JSONObject());
+        } catch (Exception ignored) {
+        }
+        return u;
+    }
+
+    private static synchronized void writeUsage(String provider, String apiKey, JSONObject u) {
+        SharedPreferences p = cachePrefs();
+        if (p != null) p.edit().putString(cacheKey(provider, apiKey, "usage"), u.toString()).apply();
+    }
+
+    /** Counts one request that reached the model (it counts toward the daily quota). */
+    private static synchronized void recordUse(String provider, String apiKey, String model) {
+        if (model == null) return;
+        try {
+            JSONObject u = readUsage(provider, apiKey);
+            JSONObject used = u.getJSONObject("used");
+            used.put(model, used.optInt(model, 0) + 1);
+            writeUsage(provider, apiKey, u);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Learns the daily limit from a quota error; a daily-quota error also means today's quota is fully used. */
+    private static synchronized void learnQuotaFromError(String provider, String apiKey, String model, HttpResult r) {
+        if (r.code != 429 || model == null) return;
+        String b = r.body.toLowerCase(Locale.US);
+        boolean daily = b.contains("perday") || b.contains("per day") || b.contains("daily");
+        if (!daily) return;
+        try {
+            JSONObject u = readUsage(provider, apiKey);
+            Matcher m = DAILY_LIMIT.matcher(b);
+            if (m.find()) {
+                int limit = Integer.parseInt(m.group(1));
+                if (limit > 0) {
+                    u.getJSONObject("limit").put(model, limit);
+                    JSONObject used = u.getJSONObject("used");
+                    if (used.optInt(model, 0) < limit) used.put(model, limit);
+                }
+            }
+            u.getJSONObject("left").put(model, 0);
+            writeUsage(provider, apiKey, u);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Exact numbers some providers send back (Groq: x-ratelimit-limit-requests / -remaining-requests are per day). */
+    private static synchronized void learnQuotaFromHeaders(String provider, String apiKey, String model, HttpURLConnection conn) {
+        if (!PROVIDER_GROQ.equalsIgnoreCase(provider) || conn == null || model == null) return;
+        try {
+            String lim = conn.getHeaderField("x-ratelimit-limit-requests");
+            String rem = conn.getHeaderField("x-ratelimit-remaining-requests");
+            if (lim == null || rem == null) return;
+            int l = Integer.parseInt(lim.trim()), left = Integer.parseInt(rem.trim());
+            JSONObject u = readUsage(provider, apiKey);
+            u.getJSONObject("limit").put(model, l);
+            u.getJSONObject("left").put(model, left);
+            u.getJSONObject("used").put(model, Math.max(0, l - left));
+            writeUsage(provider, apiKey, u);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** e.g. "اليوم: 12 من 20 (60%)" or "اليوم: 12 طلب" when the limit is not known yet; null if unused today. */
+    public static String usageLabel(String provider, String apiKey, String model) {
+        if (apiKey == null || apiKey.trim().isEmpty() || model == null) return null;
+        JSONObject u = readUsage(provider, apiKey.trim());
+        int used = u.optJSONObject("used").optInt(model, 0);
+        int limit = u.optJSONObject("limit").optInt(model, 0);
+        if (used == 0 && limit == 0) return null;
+        if (limit > 0) {
+            int pct = Math.min(100, Math.round(used * 100f / limit));
+            return "اليوم: " + used + " من " + limit + " (" + pct + "%) — المتبقي " + Math.max(0, limit - used);
+        }
+        return "اليوم: " + used + " طلب (الحد اليومي يظهر عند أول وصول إليه)";
+    }
+
+    /** Multi-line summary of today's usage for every model used today. */
+    public static String usageSummary(String provider, String apiKey) {
+        if (apiKey == null || apiKey.trim().isEmpty()) return null;
+        JSONObject used = readUsage(provider, apiKey.trim()).optJSONObject("used");
+        if (used == null || used.length() == 0) return null;
+        StringBuilder sb = new StringBuilder();
+        java.util.Iterator<String> it = used.keys();
+        while (it.hasNext()) {
+            String m = it.next();
+            String l = usageLabel(provider, apiKey, m);
+            if (l == null) continue;
+            if (sb.length() > 0) sb.append("\n");
+            sb.append("• ").append(m).append(": ").append(l.replace("اليوم: ", ""));
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /** Classifies a failed Gemini response into a model status. */
+    private static String statusFromGeminiError(HttpResult r) {
+        String b = r.body.toLowerCase(Locale.US);
+        if (r.code == 429) {
+            if (QUOTA_ZERO.matcher(b).find()) return ST_LOCKED;
+            if (b.contains("perday") || b.contains("per day") || b.contains("daily")) return ST_EXHAUSTED;
+            return ST_BUSY;
+        }
+        if (r.code == 404) return ST_GONE;
+        if (r.code == 403) return ST_LOCKED;
+        if (r.code >= 500) return ST_BUSY;
+        if (b.contains("is not supported") || b.contains("no longer available") || b.contains("deprecated")) return ST_GONE;
+        return ST_UNKNOWN;
+    }
+
+    private static final Pattern QUOTA_ZERO = Pattern.compile("limit:\\s*0(?![0-9.])|\"quotavalue\"\\s*:\\s*\"0\"");
+
+    private static void probeGeminiModels(String apiKey, List<String> models, boolean force) {
+        List<String> todo = new ArrayList<>();
+        for (String m : models) {
+            if (force || getModelHealth(PROVIDER_GEMINI, apiKey, m) == null) todo.add(m);
+        }
+        if (todo.isEmpty()) return;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(Math.min(4, todo.size()));
+        for (final String m : todo) {
+            pool.submit(() -> {
+                String st = probeGeminiModel(m, apiKey);
+                if (st != null) setHealth(PROVIDER_GEMINI, apiKey, m, st);
+            });
+        }
+        pool.shutdown();
+        try {
+            pool.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** One tiny text request (a few tokens). Returns the model status, or null if the network failed. */
+    private static String probeGeminiModel(String model, String apiKey) {
+        JSONObject thinking;
+        try { thinking = thinkingConfigFor(model); } catch (Exception e) { thinking = null; }
+        for (int i = 0; i < 2; i++) {
+            try {
+                JSONObject root = new JSONObject();
+                root.put("contents", new JSONArray().put(new JSONObject().put("role", "user")
+                        .put("parts", new JSONArray().put(new JSONObject().put("text", "Reply with: OK")))));
+                JSONObject gen = new JSONObject().put("maxOutputTokens", 16);
+                if (thinking != null) gen.put("thinkingConfig", thinking);
+                root.put("generationConfig", gen);
+                Map<String, String> h = geminiHeaders(apiKey);
+                h.put("Content-Type", "application/json; charset=UTF-8");
+                HttpResult r = http("POST", GEMINI_BASE + "/v1beta/models/" + model + ":generateContent", h,
+                        root.toString().getBytes("UTF-8"), 10000, 20000);
+                if (r.ok()) {
+                    recordUse(PROVIDER_GEMINI, apiKey, model);
+                    return ST_OK;
+                }
+                learnQuotaFromError(PROVIDER_GEMINI, apiKey, model, r);
+                if (r.code == 400 && thinking != null && r.body.toLowerCase(Locale.US).contains("think")) {
+                    thinking = null;
+                    continue;
+                }
+                if (r.code == 400 && isFatalGeminiError(r.code, r.errorMessage())) return null; // bad key: not the model's fault
+                return statusFromGeminiError(r);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return ST_UNKNOWN;
+    }
+
     private static String providerDisplayName(String provider) {
         if (PROVIDER_OPENAI.equalsIgnoreCase(provider)) return "OpenAI";
         if (PROVIDER_CLAUDE.equalsIgnoreCase(provider)) return "Anthropic Claude";
@@ -225,6 +550,7 @@ public class VocalixAiClient {
 
     private static List<String> listGeminiAudioModels(String apiKey) throws Exception {
         List<String> out = new ArrayList<>();
+        JSONObject limits = new JSONObject();
         String pageToken = null;
         int guard = 0;
         do {
@@ -247,6 +573,7 @@ public class VocalixAiClient {
                     }
                     if (!canGenerate || isExcludedGemini(name) || out.contains(name)) continue;
                     out.add(name);
+                    if (m.optInt("outputTokenLimit", 0) > 0) limits.put(name, m.optInt("outputTokenLimit"));
                 }
             }
             pageToken = root.optString("nextPageToken", "");
@@ -254,6 +581,8 @@ public class VocalixAiClient {
         } while (pageToken != null && ++guard < 10);
 
         Collections.sort(out, GEMINI_RANK);
+        SharedPreferences cp = cachePrefs();
+        if (cp != null) cp.edit().putString(cacheKey(PROVIDER_GEMINI, apiKey, "outlimits"), limits.toString()).apply();
         return out;
     }
 
@@ -506,8 +835,9 @@ public class VocalixAiClient {
     // Transcription
     // ==========================================
 
-    public static void transcribe(File audioFile, String mimeType, String provider, String chosenModel, String apiKey, boolean splitSpeakers, TranscribeCallback callback) {
+    public static void transcribe(File audioFile, String mimeType, String provider, String chosenModel, String apiKey, boolean splitSpeakers, TranscribeCallback cb) {
         new Thread(() -> {
+            TranscribeCallback callback = cb;
             try {
                 if (apiKey == null || apiKey.trim().isEmpty()) {
                     callback.onError("لم يتم إدخال مفتاح API. يرجى إدخال المفتاح من صفحة الإعدادات.");
@@ -520,6 +850,12 @@ public class VocalixAiClient {
                 String key = apiKey.trim();
                 String p = (provider != null && !provider.isEmpty()) ? provider : PROVIDER_GEMINI;
                 String mime = effectiveMime(audioFile, mimeType);
+                final TranscribeCallback outer = callback;
+                callback = new TranscribeCallback() {
+                    @Override public void onPartialChunk(String t) { outer.onPartialChunk(localizeSpeakerLabels(t)); }
+                    @Override public void onSuccess(String t) { outer.onSuccess(localizeSpeakerLabels(t)); }
+                    @Override public void onError(String e) { outer.onError(e); }
+                };
 
                 if (PROVIDER_OPENAI.equalsIgnoreCase(p)) {
                     transcribeOpenAiStyle(audioFile, mime, OPENAI_BASE, p, chosenModel, key, splitSpeakers, callback);
@@ -537,6 +873,33 @@ public class VocalixAiClient {
         }).start();
     }
 
+    private static final Pattern EN_SPEAKER = Pattern.compile(
+            "(?m)^([ \\t>_-]*)(?:\\*\\*)?\\s*(?:Speaker|SPEAKER|speaker)\\s*(\\d+)\\s*(?:\\*\\*)?\\s*[:\uFF1A]\\s*(?:\\*\\*)?\\s*");
+
+    /**
+     * Models sometimes label speakers in English ("Speaker 1:") even when the speech is Arabic.
+     * When the transcript itself is written in Arabic script, the labels are rewritten in the same language.
+     */
+    public static String localizeSpeakerLabels(String text) {
+        if (text == null || text.isEmpty() || !EN_SPEAKER.matcher(text).find()) return text;
+        String body = EN_SPEAKER.matcher(text).replaceAll("");
+        int arabic = 0, latin = 0;
+        boolean urdu = false, persian = false;
+        for (int i = 0; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if ((c >= 0x0600 && c <= 0x06FF) || (c >= 0x0750 && c <= 0x077F) || (c >= 0xFB50 && c <= 0xFEFF)) {
+                arabic++;
+                if (c == '\u06D2' || c == '\u0679' || c == '\u0688' || c == '\u0691' || c == '\u06BA') urdu = true;
+                if (c == '\u067E' || c == '\u0686' || c == '\u0698' || c == '\u06AF' || c == '\u06CC') persian = true;
+            } else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+                latin++;
+            }
+        }
+        if (arabic == 0 || arabic < latin) return text;
+        String label = urdu ? "مقرر" : ((persian && body.indexOf('\u0629') < 0) ? "گوینده" : "المتحدث");
+        return EN_SPEAKER.matcher(text).replaceAll("$1" + label + " $2: ");
+    }
+
     private static boolean isAuto(String model) {
         return model == null || model.trim().isEmpty() || MODEL_AUTO.equalsIgnoreCase(model.trim());
     }
@@ -546,7 +909,7 @@ public class VocalixAiClient {
             return "You are Vocalix AI, an expert multilingual audio transcription and speaker diarization engine.\n\n" +
                     "RULES:\n" +
                     "1. Transcribe the audio verbatim in the language actually spoken, with correct punctuation. Never translate.\n" +
-                    "2. Identify every distinct speaker (2, 3, 4 or more). Each change of speaker starts a new paragraph with a label in the audio's language, e.g.\n" +
+                    "2. Identify every distinct speaker (2, 3, 4 or more). Each change of speaker starts a new paragraph with a label WRITTEN IN THE SAME LANGUAGE AS THE SPEECH (never English labels for Arabic or other non-English audio), e.g.\n" +
                     "   Arabic: المتحدث 1: ... / المتحدث 2: ...\n" +
                     "   English: Speaker 1: ... / Speaker 2: ...\n" +
                     "3. Use pitch, tone and turn-taking to tell speakers apart; never merge two speakers into one block.\n" +
@@ -601,16 +964,89 @@ public class VocalixAiClient {
         return root;
     }
 
+    /** Models Auto mode tries, healthiest first; locked/exhausted/gone ones only if nothing else is left. */
+    private static List<String> autoQueue(String provider, String apiKey, boolean textOnly) {
+        return autoQueue(provider, apiKey, textOnly, 0);
+    }
+
+    /** Recordings longer than this go to Flash first: it stays accurate over long audio, Flash-Lite is faster for short clips. */
+    private static final double LONG_AUDIO_SEC = 20 * 60;
+
+    /**
+     * Picks the order Auto mode tries models in:
+     * 1. models that work on this key (health check and real results) before unchecked ones, unusable ones last;
+     * 2. by recording length: Flash-Lite first for short clips (fastest, biggest free quota), Flash first for long ones;
+     * 3. models whose output limit cannot hold a transcript of this length are skipped.
+     */
+    private static List<String> autoQueue(String provider, String apiKey, boolean textOnly, double audioSec) {
+        List<String> base = orderByHealth(provider, apiKey, modelsForUse(provider, apiKey));
+        if (PROVIDER_GEMINI.equalsIgnoreCase(provider) && audioSec > 0) {
+            final boolean longAudio = audioSec > LONG_AUDIO_SEC;
+            final List<String> idx = new ArrayList<>(base);
+            final Map<String, Integer> hr = new java.util.HashMap<>();
+            for (String m : base) hr.put(m, healthRank(getModelHealth(provider, apiKey, m)));
+            Collections.sort(base, (a, b) -> {
+                int h = Integer.compare(hr.get(a), hr.get(b));
+                if (h != 0) return h;
+                int f = Integer.compare(lengthFamilyRank(a, longAudio), lengthFamilyRank(b, longAudio));
+                if (f != 0) return f;
+                return Integer.compare(idx.indexOf(a), idx.indexOf(b));
+            });
+            // ~250 tokens per minute of dense speech, plus diarization labels and headroom.
+            int needed = (int) (audioSec / 60.0 * 300) + 1000;
+            JSONObject limits = new JSONObject();
+            SharedPreferences cp = cachePrefs();
+            try {
+                if (cp != null) limits = new JSONObject(cp.getString(cacheKey(provider, apiKey, "outlimits"), "{}"));
+            } catch (Exception ignored) {
+            }
+            List<String> fit = new ArrayList<>();
+            for (String m : base) if (limits.optInt(m, Integer.MAX_VALUE) >= needed) fit.add(m);
+            if (!fit.isEmpty()) base = fit;
+            Log.i(TAG, "Auto order for " + Math.round(audioSec) + "s audio: " + base);
+        }
+        List<String> usable = new ArrayList<>(), rest = new ArrayList<>();
+        for (String m : base) {
+            if (textOnly && m.contains("transcribe")) continue;
+            (isUsable(getModelHealth(provider, apiKey, m)) ? usable : rest).add(m);
+        }
+        List<String> q = new ArrayList<>();
+        for (String m : (usable.isEmpty() ? rest : usable)) {
+            if (q.size() >= MAX_AUTO_MODELS) break;
+            q.add(m);
+        }
+        return q;
+    }
+
+    private static int lengthFamilyRank(String m, boolean longAudio) {
+        int fam = geminiFamilyRank(m);           // 0 flash-lite, 1 flash, 2 transcribe, 3 other, 4 pro
+        if (!longAudio) return fam;
+        if (fam == 1) return 0;                  // flash first for long recordings
+        if (fam == 0) return 1;
+        return fam;
+    }
+
+    /** Audio length in seconds, from the file's metadata; estimated from size when unreadable. */
+    public static double audioDurationSec(File f) {
+        android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
+        try {
+            r.setDataSource(f.getAbsolutePath());
+            String d = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (d != null) return Long.parseLong(d) / 1000.0;
+        } catch (Exception ignored) {
+        } finally {
+            try { r.release(); } catch (Exception ignored) {}
+        }
+        return f.length() / 16000.0; // ~128 kbps
+    }
+
     private static void transcribeWithGemini(File audioFile, String mime, String chosenModel, String apiKey, boolean splitSpeakers, TranscribeCallback callback) {
         boolean auto = isAuto(chosenModel);
         List<String> queue = new ArrayList<>();
         if (!auto) {
             queue.add(chosenModel.trim().replace("models/", ""));
         } else {
-            for (String m : modelsForUse(PROVIDER_GEMINI, apiKey)) {
-                if (queue.size() >= MAX_AUTO_MODELS) break;
-                queue.add(m);
-            }
+            queue.addAll(autoQueue(PROVIDER_GEMINI, apiKey, false, audioDurationSec(audioFile)));
             if (queue.isEmpty()) {
                 // The list could not be loaded (offline or bad key): the stable alias still lets the request report the real error.
                 queue.add("gemini-flash-lite-latest");
@@ -694,8 +1130,12 @@ public class VocalixAiClient {
                 int code = conn.getResponseCode();
                 if (code >= 200 && code < 300) {
                     StreamOutcome so = readGeminiSse(conn.getInputStream(), callback);
+                    setHealth(PROVIDER_GEMINI, apiKey, model, ST_OK);
+                    recordUse(PROVIDER_GEMINI, apiKey, model);
                     if (!so.text.isEmpty()) {
-                        res.text = so.text;
+                        res.text = so.truncated
+                                ? so.text + "\n\n⚠️ توقف النموذج " + model + " عند حده الأقصى للنص، وقد يكون آخر التفريغ ناقصاً. قسّم الملف أو اختر نموذجاً أكبر."
+                                : so.text;
                         return res;
                     }
                     res.error = so.blockReason != null
@@ -715,12 +1155,14 @@ public class VocalixAiClient {
                     attempt--;
                     continue;
                 }
-                if (isRetryable(code, msg) && attempt < MAX_RETRIES) {
+                if (isRetryable(code, r.body) && attempt < MAX_RETRIES) {
                     sleepQuietly(retryDelayMs(r, attempt));
                     continue;
                 }
                 res.error = geminiErrorMessage(r, model);
                 res.fatal = isFatalGeminiError(code, msg);
+                if (!res.fatal) setHealth(PROVIDER_GEMINI, apiKey, model, statusFromGeminiError(r));
+                learnQuotaFromError(PROVIDER_GEMINI, apiKey, model, r);
                 return res;
             } catch (SocketTimeoutException | UnknownHostException e) {
                 if (attempt < MAX_RETRIES && !(e instanceof UnknownHostException)) {
@@ -751,6 +1193,7 @@ public class VocalixAiClient {
     private static final class StreamOutcome {
         String text = "";
         String blockReason;
+        boolean truncated;
     }
 
     private static StreamOutcome readGeminiSse(InputStream in, TranscribeCallback callback) throws IOException {
@@ -771,6 +1214,7 @@ public class VocalixAiClient {
                     if (cands == null || cands.length() == 0) continue;
                     JSONObject cand = cands.getJSONObject(0);
                     String finish = cand.optString("finishReason", "");
+                    if (finish.equals("MAX_TOKENS")) out.truncated = true;
                     if (finish.equals("SAFETY") || finish.equals("RECITATION") || finish.equals("PROHIBITED_CONTENT") || finish.equals("BLOCKLIST")) {
                         out.blockReason = finish;
                     }
@@ -901,14 +1345,16 @@ public class VocalixAiClient {
                 }
 
                 int code = conn.getResponseCode();
+                learnQuotaFromHeaders(provider, apiKey, model, conn);
                 if (code >= 200 && code < 300) {
+                    if (!PROVIDER_GROQ.equalsIgnoreCase(provider)) recordUse(provider, apiKey, model);
                     String text = new JSONObject(readStream(conn.getInputStream())).optString("text", "").trim();
                     if (text.isEmpty()) callback.onError("لم يتم استخراج أي نص من الملف الصوتي.");
                     else callback.onSuccess(text);
                     return;
                 }
                 HttpResult r = readError(conn, code);
-                if (isRetryable(code, r.errorMessage()) && attempt < MAX_RETRIES) {
+                if (isRetryable(code, r.body) && attempt < MAX_RETRIES) {
                     sleepQuietly(retryDelayMs(r, attempt));
                     continue;
                 }
@@ -975,11 +1421,7 @@ public class VocalixAiClient {
         boolean auto = isAuto(model) || model.contains("transcribe");
         if (!auto) queue.add(model.trim().replace("models/", ""));
         else {
-            for (String m : modelsForUse(PROVIDER_GEMINI, apiKey)) {
-                if (m.contains("transcribe")) continue;
-                if (queue.size() >= MAX_AUTO_MODELS) break;
-                queue.add(m);
-            }
+            queue.addAll(autoQueue(PROVIDER_GEMINI, apiKey, true));
             if (queue.isEmpty()) queue.add("gemini-flash-lite-latest");
         }
 
@@ -996,6 +1438,8 @@ public class VocalixAiClient {
                     h.put("Content-Type", "application/json; charset=UTF-8");
                     HttpResult r = http("POST", GEMINI_BASE + "/v1beta/models/" + m + ":generateContent", h, body, 15000, 120000);
                     if (r.ok()) {
+                        setHealth(PROVIDER_GEMINI, apiKey, m, ST_OK);
+                        recordUse(PROVIDER_GEMINI, apiKey, m);
                         String out = geminiTextFromResponse(new JSONObject(r.body));
                         if (!out.isEmpty()) {
                             callback.onSuccess(out);
@@ -1011,11 +1455,13 @@ public class VocalixAiClient {
                         attempt--;
                         continue;
                     }
-                    if (isRetryable(r.code, msg) && attempt < MAX_RETRIES) {
+                    if (isRetryable(r.code, r.body) && attempt < MAX_RETRIES) {
                         sleepQuietly(retryDelayMs(r, attempt));
                         continue;
                     }
                     lastError = geminiErrorMessage(r, m);
+                    if (!isFatalGeminiError(r.code, msg)) setHealth(PROVIDER_GEMINI, apiKey, m, statusFromGeminiError(r));
+                    learnQuotaFromError(PROVIDER_GEMINI, apiKey, m, r);
                     if (isFatalGeminiError(r.code, msg)) {
                         callback.onError(lastError);
                         return;
@@ -1084,7 +1530,7 @@ public class VocalixAiClient {
                     callback.onError("لم يرجع " + name + " أي ملخص.");
                     return;
                 }
-                if (isRetryable(r.code, r.errorMessage()) && attempt < MAX_RETRIES) {
+                if (isRetryable(r.code, r.body) && attempt < MAX_RETRIES) {
                     sleepQuietly(retryDelayMs(r, attempt));
                     continue;
                 }
@@ -1166,7 +1612,8 @@ public class VocalixAiClient {
         if (code == 429) {
             // Daily quota will not come back within seconds; per-minute limits will.
             String l = msg == null ? "" : msg.toLowerCase(Locale.US);
-            return !(l.contains("per day") || l.contains("perday") || l.contains("daily") || l.contains("billing") || l.contains("insufficient_quota") || l.contains("exceeded your current quota"));
+            return !(l.contains("per day") || l.contains("perday") || l.contains("daily") || l.contains("insufficient_quota")
+                    || QUOTA_ZERO.matcher(l).find());
         }
         return false;
     }
@@ -1203,8 +1650,11 @@ public class VocalixAiClient {
             return "Gemini API غير متاح في موقعك الحالي. جرّب شبكة أخرى أو مزوداً آخر.";
         if (r.code == 403 || l.contains("permission"))
             return "المفتاح لا يملك صلاحية استخدام Gemini API" + tag + ". فعّل Generative Language API لمشروع المفتاح.";
+        String full = r.body.toLowerCase(Locale.US);
+        if (r.code == 429 && QUOTA_ZERO.matcher(full).find())
+            return "النموذج" + tag + " مقفل على مفتاحك (حصته صفر في باقتك المجانية). اختر نموذجاً آخر أو الوضع التلقائي.";
         if (r.code == 429)
-            return (l.contains("per day") || l.contains("perday") || l.contains("daily"))
+            return (full.contains("per day") || full.contains("perday") || full.contains("daily"))
                     ? "انتهت الحصة اليومية المجانية للنموذج" + tag + ". اختر الوضع التلقائي أو نموذجاً آخر، أو انتظر حتى تتجدد الحصة."
                     : "تم تجاوز حد الطلبات للنموذج" + tag + ". انتظر دقيقة ثم أعد المحاولة.";
         if (r.code == 404 || l.contains("not found") || l.contains("is not supported for"))

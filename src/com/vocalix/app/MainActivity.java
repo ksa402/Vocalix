@@ -500,7 +500,22 @@ public class MainActivity extends Activity {
     }
 
     private void recordUsageHit() {
-        // Handled silently
+        runOnUiThread(this::updateUsageNotice);
+    }
+
+    /** Home card: today's real usage per model instead of a fixed promise of a daily allowance. */
+    private void updateUsageNotice() {
+        TextView tv = findViewById(R.id.tv_quota_notice_desc);
+        if (tv == null || prefs == null) return;
+        String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
+        String summary = VocalixAiClient.usageSummary(provider, prefs.getString(KEY_API_KEY, ""));
+        if (summary != null) {
+            tv.setText("استهلاكك اليوم:\n" + summary);
+        } else if (VocalixAiClient.PROVIDER_GEMINI.equalsIgnoreCase(provider)) {
+            tv.setText("الحصة المجانية تختلف حسب النموذج وتتجدد يومياً. لا يُخصم أي مبلغ في الباقة المجانية. سيظهر استهلاكك هنا بعد أول تفريغ.");
+        } else {
+            tv.setText("سيظهر استهلاكك اليومي هنا بعد أول تفريغ.");
+        }
     }
 
     private void updateWordCount(String text) {
@@ -1002,7 +1017,11 @@ public class MainActivity extends Activity {
                             sb.append(message).append("\n\nالنماذج المتوفرة:\n");
                             if (availableModels != null) {
                                 for (String m : availableModels) {
-                                    sb.append("• ").append(m).append("\n");
+                                    sb.append("• ").append(m);
+                                    if (VocalixAiClient.PROVIDER_GEMINI.equalsIgnoreCase(provider)) {
+                                        sb.append("  ").append(VocalixAiClient.healthLabel(VocalixAiClient.getModelHealth(provider, testKey, m)));
+                                    }
+                                    sb.append("\n");
                                 }
                             }
                             resDialog.setMessage(sb.toString());
@@ -1373,9 +1392,12 @@ public class MainActivity extends Activity {
     }
 
     private void displayModelListDialog(List<String> models, String currentModel) {
+        String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
+        String apiKey = prefs.getString(KEY_API_KEY, "");
+        boolean showHealth = VocalixAiClient.PROVIDER_GEMINI.equalsIgnoreCase(provider) && !apiKey.isEmpty();
         List<String> options = new ArrayList<>();
         options.add(VocalixAiClient.MODEL_AUTO);
-        for (String m : models) {
+        for (String m : VocalixAiClient.orderByHealth(provider, apiKey, models)) {
             if (!options.contains(m)) options.add(m);
         }
 
@@ -1385,6 +1407,10 @@ public class MainActivity extends Activity {
             String opt = options.get(i);
             if (VocalixAiClient.MODEL_AUTO.equals(opt)) {
                 displayNames[i] = getString(R.string.settings_model_auto);
+            } else if (showHealth) {
+                String use = VocalixAiClient.usageLabel(provider, apiKey, opt);
+                displayNames[i] = opt + "\n" + VocalixAiClient.healthLabel(VocalixAiClient.getModelHealth(provider, apiKey, opt))
+                        + (use != null ? "\n" + use : "");
             } else {
                 displayNames[i] = opt;
             }
@@ -1400,11 +1426,32 @@ public class MainActivity extends Activity {
                     prefs.edit().putString(KEY_AI_MODEL, chosenModel).apply();
                     dlg.dismiss();
                     refreshSettingsUI();
-                    Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
+                    String st = VocalixAiClient.getModelHealth(provider, apiKey, chosenModel);
+                    if (VocalixAiClient.ST_LOCKED.equals(st) || VocalixAiClient.ST_GONE.equals(st) || VocalixAiClient.ST_EXHAUSTED.equals(st)) {
+                        Toast.makeText(this, "تنبيه: " + VocalixAiClient.healthLabel(st) + ". الوضع التلقائي يختار نموذجاً يعمل.", Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
+                    }
                 })
+                .setNeutralButton(apiKey.isEmpty() ? null : "🔄 فحص النماذج الآن", apiKey.isEmpty() ? null : (dlg, w) -> recheckModelsNow())
                 .setNegativeButton(R.string.btn_cancel, null)
                 .show();
         AmoledThemeHelper.applyToDialog(this, d);
+    }
+
+    /** Reloads the list and re-tests every model on the user's key, then reopens the picker. */
+    private void recheckModelsNow() {
+        String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
+        String apiKey = prefs.getString(KEY_API_KEY, "");
+        Toast.makeText(this, "جاري فحص كل نموذج على مفتاحك...", Toast.LENGTH_SHORT).show();
+        VocalixAiClient.checkModels(provider, apiKey, true, (success, msg, models) -> runOnUiThread(() -> {
+            if (isFinishing()) return;
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            if (success) {
+                dropUnavailableSelectedModel(models);
+                displayModelListDialog(models, prefs.getString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO));
+            }
+        }));
     }
 
     private void refreshSettingsUI() {
@@ -1426,7 +1473,7 @@ public class MainActivity extends Activity {
                 if (settingsEtKey != null) settingsEtKey.setHint("gsk_...");
             } else {
                 settingsTvCurrentProvider.setText("Google Gemini AI");
-                if (settingsTvProviderDesc != null) settingsTvProviderDesc.setText("1,500 طلب تفريغ وتلخيص يومياً مجاناً");
+                if (settingsTvProviderDesc != null) settingsTvProviderDesc.setText("باقة مجانية يومية تختلف حسب النموذج");
                 if (settingsEtKey != null) settingsEtKey.setHint("AIzaSy...");
             }
         }
@@ -1524,6 +1571,7 @@ public class MainActivity extends Activity {
             loadHistoryTab();
         }
         refreshModelListInBackground(false);
+        updateUsageNotice();
     }
 
     @Override
