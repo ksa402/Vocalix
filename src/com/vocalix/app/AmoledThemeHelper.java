@@ -171,6 +171,10 @@ public class AmoledThemeHelper {
         View rowDiarization = activity.findViewById(R.id.settings_row_diarization);
         if (rowDiarization != null) rowDiarization.setBackground(createInteractiveCardDrawable(activity, 16));
 
+        for (int rid : new int[]{R.id.settings_row_keep_audio, R.id.settings_row_follow, R.id.settings_card_output_lang, R.id.settings_card_quality}) {
+            View r = activity.findViewById(rid);
+            if (r != null) r.setBackground(createInteractiveCardDrawable(activity, 16));
+        }
         View rowHistory = activity.findViewById(R.id.settings_row_history);
         if (rowHistory != null) rowHistory.setBackground(createInteractiveCardDrawable(activity, 16));
 

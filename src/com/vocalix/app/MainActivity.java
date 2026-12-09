@@ -234,6 +234,12 @@ public class MainActivity extends Activity {
     private TextView settingsTvOutputLang;
     private TextView settingsTvQuality;
     static final String KEY_OUTPUT_LANG = "output_language";
+    static final String KEY_KEEP_AUDIO = "keep_audio";
+    static final String KEY_FOLLOW_ALONG = "follow_along";
+    private M3Switch settingsCbKeepAudio;
+    private M3Switch settingsCbFollow;
+    private AudioPlayerBar homePlayer;
+    private TimedText homeTimed;
     static final String KEY_QUALITY = "transcribe_quality";
     private TextView settingsTvCurrentLang;
     private View settingsCardTheme;
@@ -509,18 +515,8 @@ public class MainActivity extends Activity {
         runOnUiThread(this::updateUsageNotice);
     }
 
-    /** Today's usage per model, shown quietly under the model picker in Settings (hidden until there is usage). */
     private void updateUsageNotice() {
-        TextView tv = findViewById(R.id.settings_tv_usage);
-        if (tv == null || prefs == null) return;
-        String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
-        String summary = VocalixAiClient.usageSummary(provider, prefs.getString(KEY_API_KEY, ""));
-        if (summary != null) {
-            tv.setText("📊 استهلاكك اليوم:\n" + summary);
-            tv.setVisibility(View.VISIBLE);
-        } else {
-            tv.setVisibility(View.GONE);
-        }
+        // Usage per model is shown inside the model picker only (no extra line on screen).
     }
 
     /**
@@ -531,7 +527,8 @@ public class MainActivity extends Activity {
         if (etResult == null) return;
         final int y = tabHomeContainer != null ? tabHomeContainer.getScrollY() : 0;
         if (etResult.hasFocus()) etResult.clearFocus();
-        etResult.setText(MarkdownText.render(text));
+        homeTimed = TimedText.build(text);
+        etResult.setText(homeTimed.text);
         if (tabHomeContainer != null) {
             tabHomeContainer.scrollTo(0, y);
             tabHomeContainer.post(() -> tabHomeContainer.scrollTo(0, y));
@@ -756,6 +753,7 @@ public class MainActivity extends Activity {
                     intent.putExtra("date", entry.getFormattedDate12h());
                     intent.putExtra("text", entry.text);
                     intent.putExtra("summary", entry.summary);
+                    if (entry.audioPath != null) intent.putExtra("audio", entry.audioPath);
                     intent.putExtra("search_query", currentSearchQuery);
                     startActivity(intent);
                 }
@@ -891,7 +889,7 @@ public class MainActivity extends Activity {
 
                 int highlightBg = AmoledThemeHelper.isAmoled(MainActivity.this) ? 0xFF5D4037 : 0xFFFFF59D;
                 int highlightFg = AmoledThemeHelper.isAmoled(MainActivity.this) ? 0xFFFFE082 : 0xFF000000;
-                tvSnippet.setText(SearchHighlightHelper.createHighlightedSnippet(MarkdownText.plain(entry.text), currentSearchQuery, highlightBg, highlightFg));
+                tvSnippet.setText(SearchHighlightHelper.createHighlightedSnippet(MarkdownText.plain(TimedText.strip(entry.text)), currentSearchQuery, highlightBg, highlightFg));
             } else {
                 if (tvMatchBadge != null) {
                     tvMatchBadge.setVisibility(View.GONE);
@@ -935,6 +933,8 @@ public class MainActivity extends Activity {
         settingsCbDiarization = findViewById(R.id.settings_cb_diarization);
         settingsRowHistory = findViewById(R.id.settings_row_history);
         settingsCbHistory = findViewById(R.id.settings_cb_history);
+        settingsCbKeepAudio = findViewById(R.id.settings_cb_keep_audio);
+        settingsCbFollow = findViewById(R.id.settings_cb_follow);
 
         if (btnSettingsBack != null) {
             btnSettingsBack.setOnClickListener(v -> switchTab(TAB_HOME));
@@ -1062,7 +1062,7 @@ public class MainActivity extends Activity {
                                 for (String m : availableModels) {
                                     sb.append("• ").append(m);
                                     if (VocalixAiClient.PROVIDER_GEMINI.equalsIgnoreCase(provider)) {
-                                        sb.append("  ").append(VocalixAiClient.healthLabel(VocalixAiClient.getModelHealth(provider, testKey, m)));
+                                        sb.append("  ").append(healthText(VocalixAiClient.getModelHealth(provider, testKey, m)));
                                     }
                                     sb.append("\n");
                                 }
@@ -1218,6 +1218,32 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        // Keep audio / follow along (both off by default)
+        if (settingsCbKeepAudio != null) {
+            settingsCbKeepAudio.setCheckedSilently(prefs.getBoolean(KEY_KEEP_AUDIO, false));
+            settingsCbKeepAudio.setOnCheckedChangeListener((btn, on) -> {
+                prefs.edit().putBoolean(KEY_KEEP_AUDIO, on).apply();
+                if (!on && settingsCbFollow != null && settingsCbFollow.isChecked()) {
+                    prefs.edit().putBoolean(KEY_FOLLOW_ALONG, false).apply();
+                    settingsCbFollow.setChecked(false);
+                }
+            });
+        }
+        if (settingsCbFollow != null) {
+            settingsCbFollow.setCheckedSilently(prefs.getBoolean(KEY_FOLLOW_ALONG, false));
+            settingsCbFollow.setOnCheckedChangeListener((btn, on) -> {
+                prefs.edit().putBoolean(KEY_FOLLOW_ALONG, on).apply();
+                if (on && settingsCbKeepAudio != null && !settingsCbKeepAudio.isChecked()) {
+                    prefs.edit().putBoolean(KEY_KEEP_AUDIO, true).apply();
+                    settingsCbKeepAudio.setChecked(true);
+                }
+            });
+        }
+        View rowKeep = findViewById(R.id.settings_row_keep_audio);
+        if (rowKeep != null && settingsCbKeepAudio != null) rowKeep.setOnClickListener(v -> settingsCbKeepAudio.toggle());
+        View rowFollow = findViewById(R.id.settings_row_follow);
+        if (rowFollow != null && settingsCbFollow != null) rowFollow.setOnClickListener(v -> settingsCbFollow.toggle());
 
         // History toggle
         if (settingsCbHistory != null) {
@@ -1467,8 +1493,8 @@ public class MainActivity extends Activity {
             if (VocalixAiClient.MODEL_AUTO.equals(opt)) {
                 displayNames[i] = getString(R.string.settings_model_auto);
             } else if (showHealth) {
-                String use = VocalixAiClient.usageLabel(provider, apiKey, opt);
-                displayNames[i] = opt + "\n" + VocalixAiClient.healthLabel(VocalixAiClient.getModelHealth(provider, apiKey, opt))
+                String use = usageText(provider, apiKey, opt);
+                displayNames[i] = opt + "\n" + healthText(VocalixAiClient.getModelHealth(provider, apiKey, opt))
                         + (use != null ? "\n" + use : "");
             } else {
                 displayNames[i] = opt;
@@ -1487,12 +1513,12 @@ public class MainActivity extends Activity {
                     refreshSettingsUI();
                     String st = VocalixAiClient.getModelHealth(provider, apiKey, chosenModel);
                     if (VocalixAiClient.ST_LOCKED.equals(st) || VocalixAiClient.ST_GONE.equals(st) || VocalixAiClient.ST_EXHAUSTED.equals(st)) {
-                        Toast.makeText(this, "تنبيه: " + VocalixAiClient.healthLabel(st) + ". الوضع التلقائي يختار نموذجاً يعمل.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, healthText(st), Toast.LENGTH_LONG).show();
                     } else {
                         Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNeutralButton(apiKey.isEmpty() ? null : "🔄 فحص النماذج الآن", apiKey.isEmpty() ? null : (dlg, w) -> recheckModelsNow())
+                .setNeutralButton(apiKey.isEmpty() ? null : getString(R.string.check_models_now), apiKey.isEmpty() ? null : (dlg, w) -> recheckModelsNow())
                 .setNegativeButton(R.string.btn_cancel, null));
         AmoledThemeHelper.applyToDialog(this, d);
     }
@@ -1535,9 +1561,42 @@ public class MainActivity extends Activity {
     }
 
     /** Passes the output-language and quality settings to the AI client before each request. */
+    /** Model status in the app's current language. */
+    private String healthText(String status) {
+        if (status == null) return getString(R.string.health_unchecked);
+        switch (status) {
+            case VocalixAiClient.ST_OK: return getString(R.string.health_ok);
+            case VocalixAiClient.ST_LOCKED: return getString(R.string.health_locked);
+            case VocalixAiClient.ST_EXHAUSTED: return getString(R.string.health_exhausted);
+            case VocalixAiClient.ST_BUSY: return getString(R.string.health_busy);
+            case VocalixAiClient.ST_GONE: return getString(R.string.health_gone);
+            default: return getString(R.string.health_unknown);
+        }
+    }
+
+    /** Today's requests for a model (and the share of its daily limit once known), or null if unused. */
+    private String usageText(String provider, String apiKey, String model) {
+        int[] u = VocalixAiClient.getUsage(provider, apiKey, model);
+        if (u[0] == 0 && u[1] == 0) return null;
+        if (u[1] > 0) return getString(R.string.usage_of_limit, u[0], u[1], Math.min(100, Math.round(u[0] * 100f / u[1])));
+        return getString(R.string.usage_count, u[0]);
+    }
+
+    /** Player above the transcript on the home screen, linked to the sentence times when there are any. */
+    private void showHomePlayer(File audio) {
+        if (etResult == null) return;
+        if (homePlayer == null) {
+            homePlayer = new AudioPlayerBar(this);
+            homePlayer.attachAbove(etResult);
+        }
+        homePlayer.setSource(audio);
+        homePlayer.setTimedText(etResult, homeTimed);
+    }
+
     private void applyAiPreferences() {
         VocalixAiClient.setPreferences(prefs.getString(KEY_OUTPUT_LANG, VocalixAiClient.MODEL_AUTO),
-                !"fast".equals(prefs.getString(KEY_QUALITY, "accurate")));
+                !"fast".equals(prefs.getString(KEY_QUALITY, "accurate")),
+                prefs.getBoolean(KEY_FOLLOW_ALONG, false));
     }
 
     private void refreshSettingsUI() {
@@ -1654,6 +1713,12 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt("current_tab", currentTab);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (homePlayer != null) homePlayer.pause();
     }
 
     @Override
@@ -1818,6 +1883,10 @@ public class MainActivity extends Activity {
             if (tvSummaryContent != null) tvSummaryContent.setText("");
         }
 
+        // A new transcription replaces the previous recording on screen.
+        if (homePlayer != null) homePlayer.release();
+        homeTimed = null;
+
         NotificationHelper.showTranscribingNotification(this);
 
         String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
@@ -1858,8 +1927,10 @@ public class MainActivity extends Activity {
                     // Generate summary automatically
                     generateSummary(text, apiKey);
 
-                    // Save to history (if enabled) without saving original audio
-                    HistoryManager.saveTranscript(MainActivity.this, text, null);
+                    // Save to history (if enabled); with "keep audio" the recording is stored with it
+                    boolean keep = prefs.getBoolean(KEY_KEEP_AUDIO, false) || prefs.getBoolean(KEY_FOLLOW_ALONG, false);
+                    File saved = HistoryManager.saveTranscript(MainActivity.this, text, null, keep ? currentRawAudioFile : null);
+                    if (keep) showHomePlayer(saved != null ? saved : currentRawAudioFile);
                 });
             }
 
@@ -1899,7 +1970,7 @@ public class MainActivity extends Activity {
         String model = prefs.getString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO);
 
         applyAiPreferences();
-        VocalixAiClient.summarizeText(text, provider, model, apiKey, new VocalixAiClient.SummarizeCallback() {
+        VocalixAiClient.summarizeText(TimedText.strip(text), provider, model, apiKey, new VocalixAiClient.SummarizeCallback() {
             @Override
             public void onSuccess(String summary) {
                 recordUsageHit();
@@ -2206,6 +2277,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (homePlayer != null) homePlayer.release();
         NotificationHelper.dismissTranscribingNotification(this, false);
         if (isRecording) {
             cancelLiveRecording();

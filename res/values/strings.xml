@@ -157,4 +157,18 @@
     <string name="quality_accurate">دقيق: يفكر أكثر ويصحح الكلمات حسب السياق</string>
     <string name="quality_fast">سريع: أسرع لكن أقل دقة</string>
     <string name="quality_dialog_title">اختر دقة التفريغ</string>
+    <string name="settings_keep_audio_title">الاحتفاظ بالمقطع الصوتي</string>
+    <string name="settings_keep_audio_desc">يحفظ التسجيل مع النص في السجل لتسمعه وأنت تقرأ</string>
+    <string name="settings_follow_title">المتابعة مع الصوت</string>
+    <string name="settings_follow_desc">وقت لكل جملة: الجملة الحالية تُظلَّل أثناء التشغيل، واضغط أي جملة للانتقال إليها في الصوت</string>
+    <string name="health_ok">✅ يعمل</string>
+    <string name="health_locked">🔒 مقفل على مفتاحك</string>
+    <string name="health_exhausted">⏳ انتهت حصة اليوم</string>
+    <string name="health_busy">⚠️ مشغول مؤقتاً</string>
+    <string name="health_gone">❌ متوقف أو غير متاح</string>
+    <string name="health_unknown">❔ استجابة غير متوقعة</string>
+    <string name="health_unchecked">❔ لم يُفحص بعد</string>
+    <string name="usage_of_limit">اليوم: %1$d من %2$d (%3$d%%)</string>
+    <string name="usage_count">اليوم: %1$d طلب</string>
+    <string name="check_models_now">🔄 فحص النماذج الآن</string>
 </resources>

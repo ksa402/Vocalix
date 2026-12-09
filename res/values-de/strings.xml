@@ -153,4 +153,18 @@ Möchten Sie wirklich fortfahren?</string>
     <string name="quality_accurate">Accurate: thinks more, fixes words from context</string>
     <string name="quality_fast">Fast: quicker but less accurate</string>
     <string name="quality_dialog_title">Choose transcription quality</string>
+    <string name="settings_keep_audio_title">Keep the recording</string>
+    <string name="settings_keep_audio_desc">Saves the audio with the transcript in history so you can listen while reading</string>
+    <string name="settings_follow_title">Follow along with audio</string>
+    <string name="settings_follow_desc">A time for each sentence: the current sentence is highlighted while playing; tap any sentence to jump there</string>
+    <string name="health_ok">✅ Working</string>
+    <string name="health_locked">🔒 Locked on your key</string>
+    <string name="health_exhausted">⏳ Out of quota today</string>
+    <string name="health_busy">⚠️ Busy for now</string>
+    <string name="health_gone">❌ Shut down or unavailable</string>
+    <string name="health_unknown">❔ Unexpected response</string>
+    <string name="health_unchecked">❔ Not checked yet</string>
+    <string name="usage_of_limit">Today: %1$d of %2$d (%3$d%%)</string>
+    <string name="usage_count">Today: %1$d requests</string>
+    <string name="check_models_now">🔄 Check models now</string>
 </resources>

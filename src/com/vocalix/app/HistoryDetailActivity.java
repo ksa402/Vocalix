@@ -30,6 +30,9 @@ public class HistoryDetailActivity extends Activity {
     private String entryText;
     private String entrySummary;
     private CharSequence renderedText = "";
+    private TimedText timed;
+    private String audioPath;
+    private AudioPlayerBar player;
     private CharSequence renderedSummary;
 
     private ScrollView detailRootLayout;
@@ -77,7 +80,9 @@ public class HistoryDetailActivity extends Activity {
         entryId = intent.getStringExtra("entry_id");
         entryDate = intent.getStringExtra("date");
         // Stored text may contain **bold** markers: show it formatted, and search the same visible characters.
-        renderedText = MarkdownText.render(intent.getStringExtra("text"));
+        timed = TimedText.build(intent.getStringExtra("text"));
+        renderedText = timed.text;
+        audioPath = intent.getStringExtra("audio");
         String rawSummary = intent.getStringExtra("summary");
         renderedSummary = rawSummary != null ? MarkdownText.render(rawSummary) : null;
         entryText = intent.getStringExtra("text") != null ? renderedText.toString() : null;
@@ -130,6 +135,14 @@ public class HistoryDetailActivity extends Activity {
             tvDetailSummaryContent.setText(renderedSummary);
         } else {
             layoutDetailSummary.setVisibility(View.GONE);
+        }
+
+        // Saved recording: play it above the text; with sentence times, follow along and tap to seek.
+        if (audioPath != null && new java.io.File(audioPath).exists()) {
+            player = new AudioPlayerBar(this);
+            player.attachAbove(etDetailResult);
+            player.setSource(new java.io.File(audioPath));
+            player.setTimedText(etDetailResult, timed);
         }
 
         btnDetailBack.setOnClickListener(v -> finish());
@@ -341,5 +354,16 @@ public class HistoryDetailActivity extends Activity {
         String[] words = trimmed.split("\\s+");
         tvDetailWordCount.setText(getString(R.string.words_count, words.length, trimmed.length()));
     }
-}
 
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (player != null) player.pause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (player != null) player.release();
+    }
+}

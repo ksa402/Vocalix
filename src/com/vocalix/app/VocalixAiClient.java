@@ -72,10 +72,25 @@ public class VocalixAiClient {
     /** Accurate mode: models think more and Flash is preferred over Flash-Lite. */
     private static volatile boolean accurateMode = true;
 
+    /** Follow-along mode: the transcript carries [MM:SS] start times for each sentence. */
+    private static volatile boolean timestampsMode = false;
+
     /** Set from the app settings before each transcription or summary. */
     public static void setPreferences(String outputLang, boolean accurate) {
+        setPreferences(outputLang, accurate, timestampsMode);
+    }
+
+    public static void setPreferences(String outputLang, boolean accurate, boolean timestamps) {
         outputLanguage = (outputLang == null || outputLang.trim().isEmpty() || MODEL_AUTO.equalsIgnoreCase(outputLang.trim())) ? null : outputLang.trim();
         accurateMode = accurate;
+        timestampsMode = timestamps;
+    }
+
+    /** Raw count of requests today and the learned daily limit (0 = unknown) for a model. */
+    public static int[] getUsage(String provider, String apiKey, String model) {
+        if (apiKey == null || apiKey.trim().isEmpty() || model == null) return new int[]{0, 0};
+        JSONObject u = readUsage(provider, apiKey.trim());
+        return new int[]{u.optJSONObject("used").optInt(model, 0), u.optJSONObject("limit").optInt(model, 0)};
     }
 
     /** {English name used in prompts, native name shown to the user}. */
@@ -912,7 +927,7 @@ public class VocalixAiClient {
     }
 
     private static final Pattern EN_SPEAKER = Pattern.compile(
-            "(?m)^([ \\t>_-]*)(?:\\*\\*)?\\s*(?:Speaker|SPEAKER|speaker)\\s*(\\d+)\\s*(?:\\*\\*)?\\s*[:\uFF1A]\\s*(?:\\*\\*)?\\s*");
+            "(?m)^((?:\\[\\d{1,2}(?::\\d{2}){1,2}\\]\\s*)?[ \\t>_-]*)(?:\\*\\*)?\\s*(?:Speaker|SPEAKER|speaker)\\s*(\\d+)\\s*(?:\\*\\*)?\\s*[:\uFF1A]\\s*(?:\\*\\*)?\\s*");
 
     /**
      * Models sometimes label speakers in English ("Speaker 1:") even when the speech is Arabic.
@@ -965,6 +980,11 @@ public class VocalixAiClient {
             sb.append("2. Use context to resolve unclear words. Never invent words that were not said.\n");
         }
         sb.append("3. Use correct punctuation and start a new paragraph when the topic changes.\n");
+        if (timestampsMode) {
+            sb.append("TIMESTAMPS: start EVERY sentence and every speaker turn with the time it starts in this audio, written as ")
+                    .append("[MM:SS] (or [H:MM:SS] after one hour), placed before any speaker label, e.g. \"[00:07] Speaker 1: ...\". ")
+                    .append("Times must match the audio exactly and increase through the transcript.\n");
+        }
         if (splitSpeakers) {
             String labelLang = lang == null ? "the same language as the speech" : lang;
             sb.append("4. Identify every distinct speaker (2, 3, 4 or more). Each change of speaker starts a new paragraph with a label ")
@@ -1255,7 +1275,7 @@ public class VocalixAiClient {
                         TranscribeCallback partCb = new TranscribeCallback() {
                             @Override public void onPartialChunk(String t) {
                                 synchronized (lock) {
-                                    live[pi] = t;
+                                    live[pi] = timestampsMode ? TimedText.shift(t, start / PCM_RATE) : t;
                                     callback.onPartialChunk(joinParts(live));
                                 }
                             }
@@ -1268,9 +1288,10 @@ public class VocalixAiClient {
                             int retries = (!auto || k == queue.size() - 1) ? MAX_RETRIES : 0;
                             Attempt a = geminiStreamWithRetries(model, audioPart, splitSpeakers, context, apiKey, partCb, retries, 180000);
                             if (a.text != null) {
+                                String partText = timestampsMode ? TimedText.shift(a.text, start / PCM_RATE) : a.text;
                                 synchronized (lock) {
-                                    result[pi] = a.text;
-                                    live[pi] = a.text;
+                                    result[pi] = partText;
+                                    live[pi] = partText;
                                 }
                                 return;
                             }
@@ -1655,7 +1676,8 @@ public class VocalixAiClient {
                 String boundary = "----Vocalix" + System.nanoTime();
                 ByteArrayOutputStream head = new ByteArrayOutputStream();
                 writeField(head, boundary, "model", model);
-                writeField(head, boundary, "response_format", "json");
+                boolean segments = timestampsMode && model.startsWith("whisper");
+                writeField(head, boundary, "response_format", segments ? "verbose_json" : "json");
                 if (splitSpeakers && model.startsWith("whisper")) {
                     // Whisper cannot diarize; a short styled prompt nudges it to keep turns on separate lines.
                     writeField(head, boundary, "prompt", "المتحدث 1: السلام عليكم.\nالمتحدث 2: وعليكم السلام.");
@@ -1683,7 +1705,19 @@ public class VocalixAiClient {
                 learnQuotaFromHeaders(provider, apiKey, model, conn);
                 if (code >= 200 && code < 300) {
                     if (!PROVIDER_GROQ.equalsIgnoreCase(provider)) recordUse(provider, apiKey, model);
-                    String text = new JSONObject(readStream(conn.getInputStream())).optString("text", "").trim();
+                    JSONObject resJson = new JSONObject(readStream(conn.getInputStream()));
+                    String text = resJson.optString("text", "").trim();
+                    JSONArray segs = resJson.optJSONArray("segments");
+                    if (segs != null && segs.length() > 0) {
+                        StringBuilder timed = new StringBuilder();
+                        for (int si = 0; si < segs.length(); si++) {
+                            JSONObject sg = segs.getJSONObject(si);
+                            String st = sg.optString("text", "").trim();
+                            if (st.isEmpty()) continue;
+                            timed.append(TimedText.format((long) sg.optDouble("start", 0))).append(' ').append(st).append('\n');
+                        }
+                        if (timed.length() > 0) text = timed.toString().trim();
+                    }
                     if (text.isEmpty()) callback.onError("لم يتم استخراج أي نص من الملف الصوتي.");
                     else if (outputLanguage == null) callback.onSuccess(text);
                     else callback.onSuccess(translateWithChat(text, base, provider, name, apiKey));
@@ -1718,7 +1752,7 @@ public class VocalixAiClient {
         final String[] err = {null};
         String system = "Translate the user's transcript into " + outputLanguage + ". Translate faithfully and naturally, "
                 + "sentence by sentence, without summarizing or adding anything. Keep speaker labels, translated into "
-                + outputLanguage + ". Output only the translation.";
+                + outputLanguage + ". Keep every [MM:SS] time marker exactly where it is. Output only the translation.";
         summarizeOpenAiStyle(text, base, provider, name, PROVIDER_GROQ.equalsIgnoreCase(provider) ? "llama-3.3-70b-versatile" : "gpt-4o-mini",
                 apiKey, system, new SummarizeCallback() {
                     @Override public void onSuccess(String s) { out[0] = s; }

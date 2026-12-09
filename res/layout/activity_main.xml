@@ -1012,7 +1012,8 @@
                         <LinearLayout
                             android:id="@+id/settings_card_provider_picker"
                             android:layout_width="match_parent"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
                             android:background="@drawable/edittext_m3_bg"
@@ -1051,7 +1052,8 @@
                         <LinearLayout
                             android:id="@+id/settings_card_model_picker"
                             android:layout_width="match_parent"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
                             android:background="@drawable/edittext_m3_bg"
@@ -1101,18 +1103,6 @@
                                 android:textSize="12sp"
                                 android:textColor="@color/color_primary" />
                         </LinearLayout>
-
-                        <!-- Today's usage per model (only shown once there is usage) -->
-                        <TextView
-                            android:id="@+id/settings_tv_usage"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:textSize="12sp"
-                            android:textColor="@color/text_secondary"
-                            android:lineSpacingMultiplier="1.2"
-                            android:layout_marginTop="8dp"
-                            android:layout_marginBottom="4dp"
-                            android:visibility="gone" />
 
                         <!-- Input Box with Embedded Paste Icon Button -->
                         <LinearLayout
@@ -1172,7 +1162,8 @@
                         <LinearLayout
                             android:id="@+id/settings_btn_test"
                             android:layout_width="match_parent"
-                            android:layout_height="44dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="44dp"
                             android:orientation="horizontal"
                             android:gravity="center"
                             android:background="@drawable/button_secondary"
@@ -1200,7 +1191,8 @@
                         <LinearLayout
                             android:id="@+id/settings_btn_get_free"
                             android:layout_width="match_parent"
-                            android:layout_height="42dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="42dp"
                             android:orientation="horizontal"
                             android:gravity="center"
                             android:background="@drawable/button_secondary"
@@ -1533,6 +1525,106 @@
 
                         <com.vocalix.app.M3Switch
                             android:id="@+id/settings_cb_diarization"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp" />
+                    </LinearLayout>
+
+                    <!-- Keep the recording for playback -->
+                    <LinearLayout
+                        android:id="@+id/settings_row_keep_audio"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:background="@drawable/card_interactive_bg"
+                        android:padding="16dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:layout_marginBottom="14dp">
+
+                        <TextView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:gravity="center"
+                            android:text="🎧"
+                            android:textSize="20sp"
+                            android:layout_marginEnd="12dp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/settings_keep_audio_title"
+                                android:textSize="14sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/text_primary" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/settings_keep_audio_desc"
+                                android:textSize="12sp"
+                                android:textColor="@color/text_secondary" />
+                        </LinearLayout>
+
+                        <com.vocalix.app.M3Switch
+                            android:id="@+id/settings_cb_keep_audio"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp" />
+                    </LinearLayout>
+
+                    <!-- Follow along: timestamps, highlight while playing, tap to seek -->
+                    <LinearLayout
+                        android:id="@+id/settings_row_follow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:background="@drawable/card_interactive_bg"
+                        android:padding="16dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:layout_marginBottom="14dp">
+
+                        <TextView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:gravity="center"
+                            android:text="⏱️"
+                            android:textSize="20sp"
+                            android:layout_marginEnd="12dp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/settings_follow_title"
+                                android:textSize="14sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/text_primary" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/settings_follow_desc"
+                                android:textSize="12sp"
+                                android:textColor="@color/text_secondary" />
+                        </LinearLayout>
+
+                        <com.vocalix.app.M3Switch
+                            android:id="@+id/settings_cb_follow"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp" />
