@@ -141,6 +141,7 @@ public class HistoryDetailActivity extends Activity {
         if (audioPath != null && new java.io.File(audioPath).exists()) {
             player = new AudioPlayerBar(this);
             player.attachAbove(etDetailResult);
+            player.enableMiniBar(this, null);
             player.setSource(new java.io.File(audioPath));
             player.setTimedText(etDetailResult, timed);
         }

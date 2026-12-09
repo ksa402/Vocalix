@@ -1,5 +1,6 @@
 package com.vocalix.app;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Rect;
 import android.media.MediaPlayer;
@@ -14,6 +15,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -44,6 +46,18 @@ public class AudioPlayerBar {
     private TimedText timed;
     private int highlighted = -1;
     private final BackgroundColorSpan highlight;
+
+    // Floating mini player, shown while the main bar is scrolled out of view.
+    private LinearLayout mini;
+    private ImageButton miniPlay;
+    private TextView miniTime;
+    private TextView miniPrevSeg;
+    private TextView miniNextSeg;
+    private View miniBottomAnchor;
+    private android.widget.ScrollView pageScroll;
+    private int pageScrollBasePad = -1;
+    private final android.view.ViewTreeObserver.OnScrollChangedListener scrollListener = this::updateMiniVisibility;
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener layoutListener = this::updateMiniVisibility;
 
     public AudioPlayerBar(Context context) {
         this.context = context;
@@ -119,7 +133,7 @@ public class AudioPlayerBar {
             player = new MediaPlayer();
             player.setDataSource(file.getAbsolutePath());
             player.setOnCompletionListener(mp -> {
-                btnPlay.setImageResource(R.drawable.ic_play);
+                setPlayingIcon(false);
                 handler.removeCallbacks(tick);
             });
             player.prepare();
@@ -127,6 +141,7 @@ public class AudioPlayerBar {
             seek.setMax(player.getDuration());
             seek.setProgress(0);
             tvTime.setText("0:00 / " + time(player.getDuration()));
+            if (miniTime != null) miniTime.setText("0:00 / " + time(player.getDuration()));
             root.setVisibility(View.VISIBLE);
         } catch (Exception e) {
             releasePlayer();
@@ -157,12 +172,13 @@ public class AudioPlayerBar {
             return false; // keep normal text selection and editing
         });
         updateHighlight(prepared && player != null ? player.getCurrentPosition() : -1, false);
+        updateMiniButtons();
     }
 
     public void pause() {
         if (player != null && prepared && player.isPlaying()) {
             player.pause();
-            btnPlay.setImageResource(R.drawable.ic_play);
+            setPlayingIcon(false);
         }
         handler.removeCallbacks(tick);
     }
@@ -171,6 +187,146 @@ public class AudioPlayerBar {
         clearHighlight();
         releasePlayer();
         root.setVisibility(View.GONE);
+        updateMiniVisibility();
+    }
+
+    /**
+     * Adds a floating mini player at the bottom of the screen (just above {@code bottomAnchor}, e.g. the bottom
+     * navigation bar, or at the very bottom when null). It appears only while the main bar is out of view and
+     * offers: previous sentence, back 5 s, play/pause, forward 5 s, next sentence.
+     */
+    public void enableMiniBar(Activity activity, View bottomAnchor) {
+        if (mini != null) return;
+        miniBottomAnchor = bottomAnchor;
+        mini = new LinearLayout(context);
+        mini.setOrientation(LinearLayout.HORIZONTAL);
+        mini.setGravity(Gravity.CENTER_VERTICAL);
+        mini.setPadding(dp(6), dp(2), dp(10), dp(2));
+        mini.setBackground(AmoledThemeHelper.createCardDrawable(context, 18));
+        mini.setElevation(dp(8));
+        mini.setClickable(true); // taps on the bar must not reach the page below
+        mini.setVisibility(View.GONE);
+
+        miniPrevSeg = miniButton("⏮", v -> jumpSegment(-1));
+        TextView back = miniButton("⏪5", v -> skip(-5000));
+        miniPlay = new ImageButton(context);
+        miniPlay.setImageResource(R.drawable.ic_play);
+        miniPlay.setBackground(null);
+        miniPlay.setContentDescription("Play");
+        miniPlay.setOnClickListener(v -> togglePlay());
+        TextView fwd = miniButton("5⏩", v -> skip(5000));
+        miniNextSeg = miniButton("⏭", v -> jumpSegment(1));
+        miniTime = new TextView(context);
+        miniTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        miniTime.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+        mini.addView(miniPrevSeg, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        mini.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        mini.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        mini.addView(fwd, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        mini.addView(miniNextSeg, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        mini.addView(miniTime, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        FrameLayout content = activity.findViewById(android.R.id.content);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        lp.leftMargin = dp(12);
+        lp.rightMargin = dp(12);
+        lp.bottomMargin = dp(8);
+        content.addView(mini, lp);
+
+        root.getViewTreeObserver().addOnScrollChangedListener(scrollListener);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
+        updateMiniButtons();
+        updateMiniVisibility();
+    }
+
+    private TextView miniButton(String label, View.OnClickListener l) {
+        TextView b = new TextView(context);
+        b.setText(label);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setGravity(Gravity.CENTER);
+        TypedValue tv = new TypedValue();
+        context.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
+        b.setBackgroundResource(tv.resourceId);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    /** Sentence buttons only make sense when the transcript has times. */
+    private void updateMiniButtons() {
+        if (mini == null) return;
+        int vis = timed != null && timed.hasTimes() ? View.VISIBLE : View.GONE;
+        miniPrevSeg.setVisibility(vis);
+        miniNextSeg.setVisibility(vis);
+    }
+
+    /** Visible only while a recording is loaded, its page is showing, and the main bar is off screen. */
+    private void updateMiniVisibility() {
+        if (mini == null) return;
+        boolean loaded = prepared && root.getVisibility() == View.VISIBLE;
+        View page = (View) root.getParent();
+        boolean pageShown = page != null && page.isShown();
+        Rect r = new Rect();
+        boolean mainOnScreen = root.isShown() && root.getGlobalVisibleRect(r) && r.height() >= root.getHeight() / 2;
+        boolean show = loaded && pageShown && !mainOnScreen;
+        if (show && miniBottomAnchor != null && mini.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mini.getLayoutParams();
+            int want = (miniBottomAnchor.isShown() ? miniBottomAnchor.getHeight() : 0) + dp(8);
+            if (lp.bottomMargin != want) {
+                lp.bottomMargin = want;
+                mini.setLayoutParams(lp);
+            }
+        }
+        int vis = show ? View.VISIBLE : View.GONE;
+        if (mini.getVisibility() != vis) mini.setVisibility(vis);
+        reservePageSpace(show);
+    }
+
+    /** While the floating bar is up, the page gets extra bottom space so its last buttons are not covered. */
+    private void reservePageSpace(boolean show) {
+        if (pageScroll == null) {
+            View v = root;
+            while (v != null && !(v instanceof android.widget.ScrollView)) {
+                v = v.getParent() instanceof View ? (View) v.getParent() : null;
+            }
+            if (v == null) return;
+            pageScroll = (android.widget.ScrollView) v;
+            View child = pageScroll.getChildCount() > 0 ? pageScroll.getChildAt(0) : null;
+            if (child == null) return;
+            pageScrollBasePad = child.getPaddingBottom();
+        }
+        View child = pageScroll.getChildCount() > 0 ? pageScroll.getChildAt(0) : null;
+        if (child == null || pageScrollBasePad < 0) return;
+        int want = pageScrollBasePad + (show ? dp(72) : 0);
+        if (child.getPaddingBottom() != want) {
+            child.setPadding(child.getPaddingLeft(), child.getPaddingTop(), child.getPaddingRight(), want);
+        }
+    }
+
+    private void skip(int deltaMs) {
+        if (player == null || !prepared) return;
+        seekTo(player.getCurrentPosition() + deltaMs, false);
+    }
+
+    /** Next / previous sentence; "previous" first returns to the start of the current one if well into it. */
+    private void jumpSegment(int dir) {
+        if (player == null || !prepared || timed == null || !timed.hasTimes()) return;
+        long pos = player.getCurrentPosition();
+        int seg = timed.segmentAtTime(pos);
+        int target;
+        if (dir > 0) {
+            target = Math.min(seg + 1, timed.timesMs.length - 1);
+        } else {
+            target = seg >= 0 && pos - timed.timesMs[seg] > 2000 ? seg : Math.max(0, seg - 1);
+        }
+        if (target < 0) return;
+        seekTo((int) timed.timesMs[target], true);
+    }
+
+    private void setPlayingIcon(boolean playing) {
+        btnPlay.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        if (miniPlay != null) miniPlay.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
     }
 
     private void togglePlay() {
@@ -179,7 +335,7 @@ public class AudioPlayerBar {
             pause();
         } else {
             player.start();
-            btnPlay.setImageResource(R.drawable.ic_pause);
+            setPlayingIcon(true);
             handler.post(tick);
         }
     }
@@ -189,9 +345,10 @@ public class AudioPlayerBar {
         player.seekTo(Math.max(0, Math.min(ms, player.getDuration())));
         seek.setProgress(ms);
         tvTime.setText(time(ms) + " / " + time(player.getDuration()));
+        if (miniTime != null) miniTime.setText(time(Math.max(0, ms)) + " / " + time(player.getDuration()));
         if (play && !player.isPlaying()) {
             player.start();
-            btnPlay.setImageResource(R.drawable.ic_pause);
+            setPlayingIcon(true);
             handler.post(tick);
         }
         updateHighlight(ms, true);
@@ -206,6 +363,7 @@ public class AudioPlayerBar {
                 seek.setProgress(pos);
                 tvTime.setText(time(pos) + " / " + time(player.getDuration()));
             }
+            if (miniTime != null) miniTime.setText(time(pos) + " / " + time(player.getDuration()));
             updateHighlight(pos, player.isPlaying());
             if (player.isPlaying()) handler.postDelayed(this, 200);
         }
@@ -251,7 +409,7 @@ public class AudioPlayerBar {
         }
         player = null;
         prepared = false;
-        btnPlay.setImageResource(R.drawable.ic_play);
+        setPlayingIcon(false);
     }
 
     private static String time(long ms) {

@@ -1603,6 +1603,7 @@ public class MainActivity extends Activity {
         if (homePlayer == null) {
             homePlayer = new AudioPlayerBar(this);
             homePlayer.attachAbove(etResult);
+            homePlayer.enableMiniBar(this, findViewById(R.id.bottomNavBar));
         }
         homePlayer.setSource(audio);
         homePlayer.setTimedText(etResult, homeTimed);
