@@ -445,62 +445,6 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Transcript Result Section Header -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginBottom="8dp">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/result_header"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary" />
-
-                    <TextView
-                        android:id="@+id/tvWordCount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textSize="12sp"
-                        android:textColor="@color/text_secondary"
-                        android:visibility="gone"
-                        android:layout_marginEnd="8dp" />
-
-                    <Button
-                        android:id="@+id/btnClear"
-                        android:layout_width="wrap_content"
-                        android:layout_height="32dp"
-                        android:text="@string/btn_clear"
-                        android:textSize="12sp"
-                        android:textColor="@color/color_primary"
-                        android:background="@drawable/button_secondary"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <!-- Transcript Text Area -->
-                <EditText
-                    android:id="@+id/etResult"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minLines="6"
-                    android:gravity="top|start"
-                    android:hint="@string/hint_result"
-                    android:textSize="15sp"
-                    android:textColor="@color/text_primary"
-                    android:textColorHint="@color/text_tertiary"
-                    android:background="@drawable/edittext_m3_bg"
-                    android:padding="16dp"
-                    android:lineSpacingMultiplier="1.3"
-                    android:scrollbars="none"
-                    android:layout_marginBottom="12dp" />
-
                 <!-- AI Summary Card Container -->
                 <LinearLayout
                     android:id="@+id/layoutSummaryContainer"
@@ -567,6 +511,62 @@
                         android:textColor="@color/text_secondary"
                         android:lineSpacingMultiplier="1.3" />
                 </LinearLayout>
+
+                <!-- Transcript Result Section Header -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginBottom="8dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/result_header"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:id="@+id/tvWordCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary"
+                        android:visibility="gone"
+                        android:layout_marginEnd="8dp" />
+
+                    <Button
+                        android:id="@+id/btnClear"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:text="@string/btn_clear"
+                        android:textSize="12sp"
+                        android:textColor="@color/color_primary"
+                        android:background="@drawable/button_secondary"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- Transcript Text Area -->
+                <EditText
+                    android:id="@+id/etResult"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minLines="6"
+                    android:gravity="top|start"
+                    android:hint="@string/hint_result"
+                    android:textSize="15sp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_tertiary"
+                    android:background="@drawable/edittext_m3_bg"
+                    android:padding="16dp"
+                    android:lineSpacingMultiplier="1.3"
+                    android:scrollbars="none"
+                    android:layout_marginBottom="12dp" />
 
                 <!-- Copy & Share Action Buttons Row -->
                 <LinearLayout

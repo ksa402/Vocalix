@@ -179,6 +179,57 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- AI Summary Card -->
+        <LinearLayout
+            android:id="@+id/layoutDetailSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/summary_card_bg"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone"
+            android:layout_marginBottom="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="8dp">
+
+                <TextView
+                    android:id="@+id/tvDetailSummaryHeader"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/summary_header"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/color_on_tertiary_container" />
+
+                <Button
+                    android:id="@+id/btnDetailCopySummary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:text="@string/btn_copy_summary"
+                    android:textSize="11sp"
+                    android:textColor="@color/color_on_tertiary_container"
+                    android:background="@drawable/button_secondary"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvDetailSummaryContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAlignment="viewStart"
+                android:textSize="14sp"
+                android:textColor="@color/color_on_tertiary_container"
+                android:lineSpacingMultiplier="1.25"
+                android:textIsSelectable="true" />
+        </LinearLayout>
+
         <!-- Transcription Result Card -->
         <LinearLayout
             android:id="@+id/cardDetailResult"
@@ -239,57 +290,6 @@
                     android:paddingStart="12dp"
                     android:paddingEnd="12dp" />
             </LinearLayout>
-        </LinearLayout>
-
-        <!-- AI Summary Card -->
-        <LinearLayout
-            android:id="@+id/layoutDetailSummary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/summary_card_bg"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:visibility="gone"
-            android:layout_marginBottom="16dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="8dp">
-
-                <TextView
-                    android:id="@+id/tvDetailSummaryHeader"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/summary_header"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:textColor="@color/color_on_tertiary_container" />
-
-                <Button
-                    android:id="@+id/btnDetailCopySummary"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:text="@string/btn_copy_summary"
-                    android:textSize="11sp"
-                    android:textColor="@color/color_on_tertiary_container"
-                    android:background="@drawable/button_secondary"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvDetailSummaryContent"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textAlignment="viewStart"
-                android:textSize="14sp"
-                android:textColor="@color/color_on_tertiary_container"
-                android:lineSpacingMultiplier="1.25"
-                android:textIsSelectable="true" />
         </LinearLayout>
 
         <!-- Primary Action Buttons (Copy, Share, Export) -->

@@ -517,6 +517,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Updates the transcript while it streams in without moving the screen: no cursor jump to the end, and the
+     * home page keeps its scroll position (the summary card above stays in view). Only the user scrolls it.
+     */
+    private void setResultTextKeepingScroll(String text) {
+        if (etResult == null) return;
+        final int y = tabHomeContainer != null ? tabHomeContainer.getScrollY() : 0;
+        if (etResult.hasFocus()) etResult.clearFocus();
+        etResult.setText(text);
+        if (tabHomeContainer != null) {
+            tabHomeContainer.scrollTo(0, y);
+            tabHomeContainer.post(() -> tabHomeContainer.scrollTo(0, y));
+        }
+    }
+
     private void updateWordCount(String text) {
         String trimmed = text.trim();
         if (trimmed.isEmpty()) {
@@ -1722,10 +1737,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPartialChunk(String partialText) {
                 runOnUiThread(() -> {
-                    if (etResult != null) {
-                        etResult.setText(partialText);
-                        etResult.setSelection(partialText.length());
-                    }
+                    setResultTextKeepingScroll(partialText);
                     tvStatus.setText(R.string.status_transcribing);
                 });
             }
@@ -1737,7 +1749,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     progressBar.setVisibility(View.GONE);
                     btnRetry.setVisibility(View.GONE);
-                    etResult.setText(text);
+                    setResultTextKeepingScroll(text);
                     tvStatus.setText(R.string.status_success);
                     Toast.makeText(MainActivity.this, R.string.status_success, Toast.LENGTH_SHORT).show();
 

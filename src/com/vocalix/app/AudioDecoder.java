@@ -1,22 +1,25 @@
 package com.vocalix.app;
 
 import android.content.Context;
+import android.media.AudioFormat;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.net.Uri;
 import android.util.Log;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 /**
- * Native decoder supporting OGG/Opus (WhatsApp), MP3/OGG (Telegram), AAC, M4A, WAV.
- * Decodes to 16kHz 16-bit Mono PCM and converts to WAV.
+ * Decodes any audio Android can read into 16 kHz mono 16-bit PCM (and WAV), the format every
+ * speech provider accepts.
  */
 public class AudioDecoder {
     private static final String TAG = "AudioDecoder";
@@ -45,214 +48,151 @@ public class AudioDecoder {
     public static void decodeToPcmAndWav(Context context, Uri audioUri, File pcmOut, File wavOut, DecodeCallback callback) {
         new Thread(() -> {
             MediaExtractor extractor = new MediaExtractor();
-            MediaCodec codec = null;
-            FileOutputStream fos = null;
-
             try {
                 callback.onProgress("جاري فحص المسار الصوتي...");
                 extractor.setDataSource(context, audioUri, null);
-
-                int audioTrackIndex = -1;
-                MediaFormat inputFormat = null;
-                for (int i = 0; i < extractor.getTrackCount(); i++) {
-                    MediaFormat format = extractor.getTrackFormat(i);
-                    String mime = format.getString(MediaFormat.KEY_MIME);
-                    if (mime != null && mime.startsWith("audio/")) {
-                        audioTrackIndex = i;
-                        inputFormat = format;
-                        break;
-                    }
-                }
-
-                if (audioTrackIndex < 0 || inputFormat == null) {
-                    callback.onError("لم يتم العثور على مسار صوتي صالح في الملف");
-                    return;
-                }
-
-                extractor.selectTrack(audioTrackIndex);
-                String mime = inputFormat.getString(MediaFormat.KEY_MIME);
-                int sampleRate = inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE) ?
-                        inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 44100;
-                int channelCount = inputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ?
-                        inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
-                long durationUs = inputFormat.containsKey(MediaFormat.KEY_DURATION) ?
-                        inputFormat.getLong(MediaFormat.KEY_DURATION) : 0;
-
-                callback.onProgress("جاري فك تشفير الصوت (" + mime + ")...");
-
-                codec = MediaCodec.createDecoderByType(mime);
-                codec.configure(inputFormat, null, null, 0);
-                codec.start();
-
-                fos = new FileOutputStream(pcmOut);
-
-                MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
-                boolean isInputEOS = false;
-                boolean isOutputEOS = false;
-                long timeoutUs = 10000;
-
-                double resampleRatio = (double) sampleRate / TARGET_SAMPLE_RATE;
-                double samplePos = 0;
-
-                while (!isOutputEOS) {
-                    if (!isInputEOS) {
-                        int inIndex = codec.dequeueInputBuffer(timeoutUs);
-                        if (inIndex >= 0) {
-                            ByteBuffer inputBuffer = codec.getInputBuffer(inIndex);
-                            if (inputBuffer != null) {
-                                int sampleSize = extractor.readSampleData(inputBuffer, 0);
-                                if (sampleSize < 0) {
-                                    codec.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                                    isInputEOS = true;
-                                } else {
-                                    codec.queueInputBuffer(inIndex, 0, sampleSize, extractor.getSampleTime(), 0);
-                                    extractor.advance();
-                                }
-                            }
-                        }
-                    }
-
-                    int outIndex = codec.dequeueOutputBuffer(bufferInfo, timeoutUs);
-                    if (outIndex >= 0) {
-                        ByteBuffer outputBuffer = codec.getOutputBuffer(outIndex);
-                        if (outputBuffer != null && bufferInfo.size > 0) {
-                            outputBuffer.position(bufferInfo.offset);
-                            outputBuffer.limit(bufferInfo.offset + bufferInfo.size);
-
-                            byte[] chunk = new byte[bufferInfo.size];
-                            outputBuffer.get(chunk);
-
-                            int numSamplesInChunk = chunk.length / 2;
-                            short[] rawSamples = new short[numSamplesInChunk];
-                            for (int i = 0; i < numSamplesInChunk; i++) {
-                                int low = chunk[i * 2] & 0xFF;
-                                int high = chunk[i * 2 + 1] & 0xFF;
-                                rawSamples[i] = (short) ((high << 8) | low);
-                            }
-
-                            // Downmix to mono
-                            short[] monoSamples;
-                            if (channelCount > 1) {
-                                int monoLen = numSamplesInChunk / channelCount;
-                                monoSamples = new short[monoLen];
-                                for (int i = 0; i < monoLen; i++) {
-                                    int sum = 0;
-                                    for (int c = 0; c < channelCount; c++) {
-                                        sum += rawSamples[i * channelCount + c];
-                                    }
-                                    monoSamples[i] = (short) (sum / channelCount);
-                                }
-                            } else {
-                                monoSamples = rawSamples;
-                            }
-
-                            // Resample to 16kHz
-                            if (sampleRate == TARGET_SAMPLE_RATE) {
-                                byte[] pcm16k = new byte[monoSamples.length * 2];
-                                for (int i = 0; i < monoSamples.length; i++) {
-                                    pcm16k[i * 2] = (byte) (monoSamples[i] & 0xFF);
-                                    pcm16k[i * 2 + 1] = (byte) ((monoSamples[i] >> 8) & 0xFF);
-                                }
-                                fos.write(pcm16k);
-                            } else {
-                                int outEstimatedLen = (int) (monoSamples.length / resampleRatio) + 1;
-                                byte[] resampledBytes = new byte[outEstimatedLen * 2];
-                                int outByteIndex = 0;
-
-                                while ((int) samplePos < monoSamples.length) {
-                                    int idx = (int) samplePos;
-                                    short s1 = monoSamples[idx];
-                                    short s2 = (idx + 1 < monoSamples.length) ? monoSamples[idx + 1] : s1;
-                                    double frac = samplePos - idx;
-                                    short interpolated = (short) (s1 + frac * (s2 - s1));
-
-                                    if (outByteIndex + 1 < resampledBytes.length) {
-                                        resampledBytes[outByteIndex++] = (byte) (interpolated & 0xFF);
-                                        resampledBytes[outByteIndex++] = (byte) ((interpolated >> 8) & 0xFF);
-                                    }
-                                    samplePos += resampleRatio;
-                                }
-                                samplePos -= monoSamples.length;
-
-                                if (outByteIndex > 0) {
-                                    fos.write(resampledBytes, 0, outByteIndex);
-                                }
-                            }
-                        }
-                        codec.releaseOutputBuffer(outIndex, false);
-
-                        if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            isOutputEOS = true;
-                        }
-                    }
-                }
-
-                fos.flush();
-                fos.close();
-                fos = null;
-
-                // Create standard WAV file with 44-byte RIFF header
+                long durationMs = decode(extractor, pcmOut, callback);
                 callback.onProgress("جاري حفظ الملف الصوتي المعالج...");
                 convertPcmToWav(pcmOut, wavOut, TARGET_SAMPLE_RATE, TARGET_CHANNELS);
-
-                long durationMs = durationUs / 1000;
                 callback.onSuccess(pcmOut, wavOut, durationMs);
-
             } catch (Exception e) {
                 Log.e(TAG, "Decode error", e);
                 callback.onError("خطأ في فك تشفير الصوت: " + e.getMessage());
             } finally {
-                try {
-                    if (fos != null) fos.close();
-                    if (codec != null) {
-                        codec.stop();
-                        codec.release();
-                    }
-                    extractor.release();
-                } catch (Exception ignored) {}
+                extractor.release();
             }
         }).start();
     }
 
+    /** Synchronous: decodes a file to 16 kHz mono 16-bit little-endian PCM. Returns the duration in ms. */
+    public static long decodeFileToPcm(File in, File pcmOut) throws Exception {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(in.getAbsolutePath());
+            return decode(extractor, pcmOut, null);
+        } finally {
+            extractor.release();
+        }
+    }
+
+    private static long decode(MediaExtractor extractor, File pcmOut, DecodeCallback callback) throws Exception {
+        int track = -1;
+        MediaFormat inputFormat = null;
+        for (int i = 0; i < extractor.getTrackCount(); i++) {
+            MediaFormat f = extractor.getTrackFormat(i);
+            String m = f.getString(MediaFormat.KEY_MIME);
+            if (m != null && m.startsWith("audio/")) {
+                track = i;
+                inputFormat = f;
+                break;
+            }
+        }
+        if (track < 0) throw new Exception("لم يتم العثور على مسار صوتي صالح في الملف");
+
+        extractor.selectTrack(track);
+        String mime = inputFormat.getString(MediaFormat.KEY_MIME);
+        long durationUs = inputFormat.containsKey(MediaFormat.KEY_DURATION) ? inputFormat.getLong(MediaFormat.KEY_DURATION) : 0;
+        if (callback != null) callback.onProgress("جاري فك تشفير الصوت (" + mime + ")...");
+
+        // Output properties can differ from the container's: they are re-read on INFO_OUTPUT_FORMAT_CHANGED.
+        int sampleRate = inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE) ? inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 44100;
+        int channels = inputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ? inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
+        boolean floatPcm = false;
+
+        MediaCodec codec = MediaCodec.createDecoderByType(mime);
+        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(pcmOut), 1 << 16)) {
+            codec.configure(inputFormat, null, null, 0);
+            codec.start();
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean inputDone = false, outputDone = false;
+            double pos = 0; // fractional read position for resampling, carried across buffers
+            short last = 0;
+
+            while (!outputDone) {
+                if (!inputDone) {
+                    int in = codec.dequeueInputBuffer(0);
+                    if (in >= 0) {
+                        ByteBuffer buf = codec.getInputBuffer(in);
+                        int size = buf != null ? extractor.readSampleData(buf, 0) : -1;
+                        if (size < 0) {
+                            codec.queueInputBuffer(in, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        } else {
+                            codec.queueInputBuffer(in, 0, size, extractor.getSampleTime(), 0);
+                            extractor.advance();
+                        }
+                    }
+                }
+
+                // Only block briefly once all input is queued; otherwise keep feeding the decoder.
+                int outIdx = codec.dequeueOutputBuffer(info, inputDone ? 10000 : 1000);
+                if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat of = codec.getOutputFormat();
+                    if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE)) sampleRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                    if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) channels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                    floatPcm = of.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                            && of.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT;
+                    continue;
+                }
+                if (outIdx < 0) continue;
+
+                ByteBuffer ob = codec.getOutputBuffer(outIdx);
+                if (ob != null && info.size > 0) {
+                    ob.position(info.offset);
+                    ob.limit(info.offset + info.size);
+                    ByteBuffer le = ob.slice().order(ByteOrder.LITTLE_ENDIAN);
+                    int bytesPerSample = floatPcm ? 4 : 2;
+                    int frames = info.size / (bytesPerSample * Math.max(1, channels));
+                    short[] mono = new short[frames];
+                    for (int f = 0; f < frames; f++) {
+                        float sum = 0;
+                        for (int c = 0; c < channels; c++) {
+                            int idx = (f * channels + c) * bytesPerSample;
+                            sum += floatPcm ? le.getFloat(idx) * 32767f : le.getShort(idx);
+                        }
+                        float v = sum / channels;
+                        mono[f] = (short) Math.max(-32768, Math.min(32767, v));
+                    }
+
+                    double ratio = (double) sampleRate / TARGET_SAMPLE_RATE;
+                    byte[] outBytes = new byte[(int) (frames / ratio + 2) * 2];
+                    int ob2 = 0;
+                    while (pos < frames) {
+                        int i0 = (int) pos;
+                        short s0 = i0 == 0 && pos < 0 ? last : mono[i0];
+                        short s1 = i0 + 1 < frames ? mono[i0 + 1] : s0;
+                        double frac = pos - i0;
+                        short s = (short) (s0 + frac * (s1 - s0));
+                        if (ob2 + 1 < outBytes.length) {
+                            outBytes[ob2++] = (byte) (s & 0xFF);
+                            outBytes[ob2++] = (byte) ((s >> 8) & 0xFF);
+                        }
+                        pos += ratio;
+                    }
+                    pos -= frames;
+                    if (frames > 0) last = mono[frames - 1];
+                    out.write(outBytes, 0, ob2);
+                }
+                codec.releaseOutputBuffer(outIdx, false);
+                if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputDone = true;
+            }
+        } finally {
+            try {
+                codec.stop();
+            } catch (Exception ignored) {
+            }
+            codec.release();
+        }
+        long ms = durationUs / 1000;
+        if (ms <= 0) ms = pcmOut.length() * 1000L / (TARGET_SAMPLE_RATE * 2L);
+        return ms;
+    }
+
     public static void convertPcmToWav(File pcmFile, File wavFile, int sampleRate, int channels) throws Exception {
-        long pcmSize = pcmFile.length();
-        long totalDataLen = pcmSize + 36;
-        long byteRate = sampleRate * channels * 2; // 16-bit = 2 bytes per sample
-
-        byte[] header = new byte[44];
-        // RIFF header
-        header[0] = 'R'; header[1] = 'I'; header[2] = 'F'; header[3] = 'F';
-        header[4] = (byte) (totalDataLen & 0xff);
-        header[5] = (byte) ((totalDataLen >> 8) & 0xff);
-        header[6] = (byte) ((totalDataLen >> 16) & 0xff);
-        header[7] = (byte) ((totalDataLen >> 24) & 0xff);
-        header[8] = 'W'; header[9] = 'A'; header[10] = 'V'; header[11] = 'E';
-        // 'fmt ' chunk
-        header[12] = 'f'; header[13] = 'm'; header[14] = 't'; header[15] = ' ';
-        header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0; // SubChunk1Size (16 for PCM)
-        header[20] = 1; header[21] = 0; // AudioFormat (1 for PCM)
-        header[22] = (byte) channels; header[23] = 0;
-        header[24] = (byte) (sampleRate & 0xff);
-        header[25] = (byte) ((sampleRate >> 8) & 0xff);
-        header[26] = (byte) ((sampleRate >> 16) & 0xff);
-        header[27] = (byte) ((sampleRate >> 24) & 0xff);
-        header[28] = (byte) (byteRate & 0xff);
-        header[29] = (byte) ((byteRate >> 8) & 0xff);
-        header[30] = (byte) ((byteRate >> 16) & 0xff);
-        header[31] = (byte) ((byteRate >> 24) & 0xff);
-        header[32] = (byte) (channels * 2); header[33] = 0; // BlockAlign
-        header[34] = 16; header[35] = 0; // BitsPerSample
-        // 'data' chunk
-        header[36] = 'd'; header[37] = 'a'; header[38] = 't'; header[39] = 'a';
-        header[40] = (byte) (pcmSize & 0xff);
-        header[41] = (byte) ((pcmSize >> 8) & 0xff);
-        header[42] = (byte) ((pcmSize >> 16) & 0xff);
-        header[43] = (byte) ((pcmSize >> 24) & 0xff);
-
         try (FileOutputStream wavFos = new FileOutputStream(wavFile);
              FileInputStream pcmFis = new FileInputStream(pcmFile)) {
-            wavFos.write(header);
-            byte[] buf = new byte[8192];
+            wavFos.write(wavHeader(pcmFile.length(), sampleRate, channels));
+            byte[] buf = new byte[65536];
             int len;
             while ((len = pcmFis.read(buf)) != -1) {
                 wavFos.write(buf, 0, len);
@@ -260,5 +200,32 @@ public class AudioDecoder {
             wavFos.flush();
         }
     }
-}
 
+    /** 44-byte RIFF/WAVE header for 16-bit PCM. */
+    public static byte[] wavHeader(long pcmSize, int sampleRate, int channels) {
+        long totalDataLen = pcmSize + 36;
+        long byteRate = (long) sampleRate * channels * 2;
+        byte[] h = new byte[44];
+        h[0] = 'R'; h[1] = 'I'; h[2] = 'F'; h[3] = 'F';
+        putLe32(h, 4, totalDataLen);
+        h[8] = 'W'; h[9] = 'A'; h[10] = 'V'; h[11] = 'E';
+        h[12] = 'f'; h[13] = 'm'; h[14] = 't'; h[15] = ' ';
+        h[16] = 16; // fmt chunk size
+        h[20] = 1;  // PCM
+        h[22] = (byte) channels;
+        putLe32(h, 24, sampleRate);
+        putLe32(h, 28, byteRate);
+        h[32] = (byte) (channels * 2);
+        h[34] = 16; // bits per sample
+        h[36] = 'd'; h[37] = 'a'; h[38] = 't'; h[39] = 'a';
+        putLe32(h, 40, pcmSize);
+        return h;
+    }
+
+    private static void putLe32(byte[] b, int off, long v) {
+        b[off] = (byte) (v & 0xff);
+        b[off + 1] = (byte) ((v >> 8) & 0xff);
+        b[off + 2] = (byte) ((v >> 16) & 0xff);
+        b[off + 3] = (byte) ((v >> 24) & 0xff);
+    }
+}
