@@ -146,4 +146,11 @@
     <string name="bg_notif_perm_required">Se requiere permiso de notificación para el estado en segundo plano</string>
     <string name="settings_coffee_title">☕ Apoyar al desarrollador (Buy Me a Coffee)</string>
     <string name="settings_coffee_desc">Ayuda a mantener Vocalix gratuito, rápido y actualizado</string>
+    <string name="settings_output_lang_title">Output language</string>
+    <string name="output_lang_auto">Auto (same as spoken)</string>
+    <string name="output_lang_dialog_title">Choose output language</string>
+    <string name="settings_quality_title">Transcription quality</string>
+    <string name="quality_accurate">Accurate: thinks more, fixes words from context</string>
+    <string name="quality_fast">Fast: quicker but less accurate</string>
+    <string name="quality_dialog_title">Choose transcription quality</string>
 </resources>

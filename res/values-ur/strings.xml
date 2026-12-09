@@ -146,4 +146,11 @@
     <string name="bg_notif_perm_required">پس منظر کی حیثیت کے لیے نوٹیفکیشن کی اجازت درکار ہے</string>
     <string name="settings_coffee_title">☕ ڈویلپر کی مدد کریں (Buy Me a Coffee)</string>
     <string name="settings_coffee_desc">ایپ کو مفت، تیز رفتار اور مسلسل اپ ڈیٹ رکھنے میں مدد کریں</string>
+    <string name="settings_output_lang_title">Output language</string>
+    <string name="output_lang_auto">Auto (same as spoken)</string>
+    <string name="output_lang_dialog_title">Choose output language</string>
+    <string name="settings_quality_title">Transcription quality</string>
+    <string name="quality_accurate">Accurate: thinks more, fixes words from context</string>
+    <string name="quality_fast">Fast: quicker but less accurate</string>
+    <string name="quality_dialog_title">Choose transcription quality</string>
 </resources>

@@ -150,4 +150,11 @@
     <string name="bg_notif_perm_required">يلزم منح إذن الإشعارات لإظهار حالة التفريغ في الخلفية</string>
     <string name="settings_coffee_title">☕ ادعم المطور (Buy Me a Coffee)</string>
     <string name="settings_coffee_desc">ساهم في استمرار وتطوير التطبيق وتقديم المزيد من الميزات</string>
+    <string name="settings_output_lang_title">لغة النص الناتج</string>
+    <string name="output_lang_auto">تلقائي (نفس لغة الكلام)</string>
+    <string name="output_lang_dialog_title">اختر لغة النص الناتج</string>
+    <string name="settings_quality_title">دقة التفريغ</string>
+    <string name="quality_accurate">دقيق: يفكر أكثر ويصحح الكلمات حسب السياق</string>
+    <string name="quality_fast">سريع: أسرع لكن أقل دقة</string>
+    <string name="quality_dialog_title">اختر دقة التفريغ</string>
 </resources>

@@ -229,6 +229,12 @@ public class MainActivity extends Activity {
     private View settingsBtnTest;
     private View settingsBtnGetFree;
     private View settingsCardLanguage;
+    private View settingsCardOutputLang;
+    private View settingsCardQuality;
+    private TextView settingsTvOutputLang;
+    private TextView settingsTvQuality;
+    static final String KEY_OUTPUT_LANG = "output_language";
+    static final String KEY_QUALITY = "transcribe_quality";
     private TextView settingsTvCurrentLang;
     private View settingsCardTheme;
     private TextView settingsTvCurrentTheme;
@@ -525,7 +531,7 @@ public class MainActivity extends Activity {
         if (etResult == null) return;
         final int y = tabHomeContainer != null ? tabHomeContainer.getScrollY() : 0;
         if (etResult.hasFocus()) etResult.clearFocus();
-        etResult.setText(text);
+        etResult.setText(MarkdownText.render(text));
         if (tabHomeContainer != null) {
             tabHomeContainer.scrollTo(0, y);
             tabHomeContainer.post(() -> tabHomeContainer.scrollTo(0, y));
@@ -864,7 +870,7 @@ public class MainActivity extends Activity {
 
                 int highlightBg = AmoledThemeHelper.isAmoled(MainActivity.this) ? 0xFF5D4037 : 0xFFFFF59D;
                 int highlightFg = AmoledThemeHelper.isAmoled(MainActivity.this) ? 0xFFFFE082 : 0xFF000000;
-                tvSnippet.setText(SearchHighlightHelper.createHighlightedSnippet(entry.text, currentSearchQuery, highlightBg, highlightFg));
+                tvSnippet.setText(SearchHighlightHelper.createHighlightedSnippet(MarkdownText.plain(entry.text), currentSearchQuery, highlightBg, highlightFg));
             } else {
                 if (tvMatchBadge != null) {
                     tvMatchBadge.setVisibility(View.GONE);
@@ -895,6 +901,10 @@ public class MainActivity extends Activity {
         settingsBtnTest = findViewById(R.id.settings_btn_test);
         settingsBtnGetFree = findViewById(R.id.settings_btn_get_free);
         settingsCardLanguage = findViewById(R.id.settings_card_language);
+        settingsCardOutputLang = findViewById(R.id.settings_card_output_lang);
+        settingsCardQuality = findViewById(R.id.settings_card_quality);
+        settingsTvOutputLang = findViewById(R.id.settings_tv_output_lang);
+        settingsTvQuality = findViewById(R.id.settings_tv_quality);
         settingsTvCurrentLang = findViewById(R.id.settings_tv_current_lang);
         settingsCardTheme = findViewById(R.id.settings_card_theme);
         settingsTvCurrentTheme = findViewById(R.id.settings_tv_current_theme);
@@ -1050,6 +1060,26 @@ public class MainActivity extends Activity {
         }
 
         // Language Picker
+        if (settingsCardOutputLang != null) {
+            settingsCardOutputLang.setOnClickListener(v -> showOutputLanguageDialog());
+        }
+        if (settingsCardQuality != null) {
+            settingsCardQuality.setOnClickListener(v -> {
+                boolean accurate = !"fast".equals(prefs.getString(KEY_QUALITY, "accurate"));
+                String[] names = {getString(R.string.quality_accurate), getString(R.string.quality_fast)};
+                AlertDialog d = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(this)
+                        .setTitle(R.string.quality_dialog_title)
+                        .setSingleChoiceItems(names, accurate ? 0 : 1, (dlg, which) -> {
+                            prefs.edit().putString(KEY_QUALITY, which == 0 ? "accurate" : "fast").apply();
+                            dlg.dismiss();
+                            refreshSettingsUI();
+                            Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
+                        })
+                        .setNegativeButton(R.string.btn_cancel, null));
+                AmoledThemeHelper.applyToDialog(this, d);
+            });
+        }
+
         if (settingsCardLanguage != null) {
             settingsCardLanguage.setOnClickListener(v -> {
                 String curLang = prefs.getString(KEY_APP_LANGUAGE, "system");
@@ -1461,7 +1491,47 @@ public class MainActivity extends Activity {
         }));
     }
 
+    private void showOutputLanguageDialog() {
+        String cur = prefs.getString(KEY_OUTPUT_LANG, VocalixAiClient.MODEL_AUTO);
+        String[][] langs = VocalixAiClient.OUTPUT_LANGUAGES;
+        String[] names = new String[langs.length + 1];
+        names[0] = getString(R.string.output_lang_auto);
+        int sel = 0;
+        for (int i = 0; i < langs.length; i++) {
+            names[i + 1] = langs[i][1].equals(langs[i][0]) ? langs[i][1] : langs[i][1] + " (" + langs[i][0] + ")";
+            if (langs[i][0].equals(cur)) sel = i + 1;
+        }
+        AlertDialog d = AmoledThemeHelper.showWrapped(new AlertDialog.Builder(this)
+                .setTitle(R.string.output_lang_dialog_title)
+                .setSingleChoiceItems(names, sel, (dlg, which) -> {
+                    prefs.edit().putString(KEY_OUTPUT_LANG, which == 0 ? VocalixAiClient.MODEL_AUTO : langs[which - 1][0]).apply();
+                    dlg.dismiss();
+                    refreshSettingsUI();
+                    Toast.makeText(this, R.string.settings_saved_toast, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(R.string.btn_cancel, null));
+        AmoledThemeHelper.applyToDialog(this, d);
+    }
+
+    /** Passes the output-language and quality settings to the AI client before each request. */
+    private void applyAiPreferences() {
+        VocalixAiClient.setPreferences(prefs.getString(KEY_OUTPUT_LANG, VocalixAiClient.MODEL_AUTO),
+                !"fast".equals(prefs.getString(KEY_QUALITY, "accurate")));
+    }
+
     private void refreshSettingsUI() {
+        if (settingsTvOutputLang != null) {
+            String cur = prefs.getString(KEY_OUTPUT_LANG, VocalixAiClient.MODEL_AUTO);
+            String label = getString(R.string.output_lang_auto);
+            for (String[] l : VocalixAiClient.OUTPUT_LANGUAGES) {
+                if (l[0].equals(cur)) label = l[1].equals(l[0]) ? l[1] : l[1] + " (" + l[0] + ")";
+            }
+            settingsTvOutputLang.setText(label);
+        }
+        if (settingsTvQuality != null) {
+            settingsTvQuality.setText("fast".equals(prefs.getString(KEY_QUALITY, "accurate"))
+                    ? R.string.quality_fast : R.string.quality_accurate);
+        }
         updateUsageNotice();
         String curProvider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
         String curModel = prefs.getString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO);
@@ -1733,6 +1803,7 @@ public class MainActivity extends Activity {
         String model = prefs.getString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO);
         boolean splitSpeakers = prefs.getBoolean("split_speakers", true);
 
+        applyAiPreferences();
         VocalixAiClient.transcribe(currentRawAudioFile, currentMimeType, provider, model, apiKey, splitSpeakers, new VocalixAiClient.TranscribeCallback() {
             @Override
             public void onPartialChunk(String partialText) {
@@ -1806,13 +1877,14 @@ public class MainActivity extends Activity {
         String provider = prefs.getString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI);
         String model = prefs.getString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO);
 
+        applyAiPreferences();
         VocalixAiClient.summarizeText(text, provider, model, apiKey, new VocalixAiClient.SummarizeCallback() {
             @Override
             public void onSuccess(String summary) {
                 recordUsageHit();
                 runOnUiThread(() -> {
                     if (pbSummary != null) pbSummary.setVisibility(View.GONE);
-                    if (tvSummaryContent != null) tvSummaryContent.setText(summary);
+                    if (tvSummaryContent != null) tvSummaryContent.setText(MarkdownText.render(summary));
 
                     // Update history entry with the generated summary
                     HistoryManager.updateSummary(MainActivity.this, text, summary);

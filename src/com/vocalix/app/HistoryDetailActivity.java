@@ -29,6 +29,8 @@ public class HistoryDetailActivity extends Activity {
     private String entryDate;
     private String entryText;
     private String entrySummary;
+    private CharSequence renderedText = "";
+    private CharSequence renderedSummary;
 
     private ScrollView detailRootLayout;
     private ImageView btnDetailBack;
@@ -74,8 +76,12 @@ public class HistoryDetailActivity extends Activity {
         Intent intent = getIntent();
         entryId = intent.getStringExtra("entry_id");
         entryDate = intent.getStringExtra("date");
-        entryText = intent.getStringExtra("text");
-        entrySummary = intent.getStringExtra("summary");
+        // Stored text may contain **bold** markers: show it formatted, and search the same visible characters.
+        renderedText = MarkdownText.render(intent.getStringExtra("text"));
+        String rawSummary = intent.getStringExtra("summary");
+        renderedSummary = rawSummary != null ? MarkdownText.render(rawSummary) : null;
+        entryText = intent.getStringExtra("text") != null ? renderedText.toString() : null;
+        entrySummary = renderedSummary != null ? renderedSummary.toString() : null;
         String initialSearchQuery = intent.getStringExtra("search_query");
 
         detailRootLayout = findViewById(R.id.detailRootLayout);
@@ -115,13 +121,13 @@ public class HistoryDetailActivity extends Activity {
         }
 
         if (entryText != null) {
-            etDetailResult.setText(entryText);
+            etDetailResult.setText(renderedText);
             updateWordCount(entryText);
         }
 
         if (entrySummary != null && !entrySummary.trim().isEmpty()) {
             layoutDetailSummary.setVisibility(View.VISIBLE);
-            tvDetailSummaryContent.setText(entrySummary);
+            tvDetailSummaryContent.setText(renderedSummary);
         } else {
             layoutDetailSummary.setVisibility(View.GONE);
         }
@@ -181,6 +187,7 @@ public class HistoryDetailActivity extends Activity {
 
         btnDetailClear.setOnClickListener(v -> {
             entryText = "";
+            renderedText = "";
             etDetailResult.setText("");
             layoutDetailSummary.setVisibility(View.GONE);
             updateWordCount("");
@@ -253,9 +260,9 @@ public class HistoryDetailActivity extends Activity {
             textMatches.clear();
             currentMatchIndex = -1;
             if (tvSearchMatchCounter != null) tvSearchMatchCounter.setText("0/0");
-            if (etDetailResult != null) etDetailResult.setText(entryText != null ? entryText : "");
+            if (etDetailResult != null) etDetailResult.setText(entryText != null ? renderedText : "");
             if (tvDetailSummaryContent != null && entrySummary != null) {
-                tvDetailSummaryContent.setText(entrySummary);
+                tvDetailSummaryContent.setText(renderedSummary);
             }
             return;
         }
@@ -271,18 +278,18 @@ public class HistoryDetailActivity extends Activity {
         if (entrySummary != null && !entrySummary.trim().isEmpty() && tvDetailSummaryContent != null) {
             List<SearchHighlightHelper.MatchRange> sumMatches = SearchHighlightHelper.findAllMatches(entrySummary, q);
             if (!sumMatches.isEmpty()) {
-                SpannableString sumSs = new SpannableString(entrySummary);
+                SpannableString sumSs = new SpannableString(renderedSummary);
                 SearchHighlightHelper.applyHighlights(sumSs, sumMatches, -1, normalBg, normalFg, normalBg, normalFg);
                 tvDetailSummaryContent.setText(sumSs);
             } else {
-                tvDetailSummaryContent.setText(entrySummary);
+                tvDetailSummaryContent.setText(renderedSummary);
             }
         }
 
         if (textMatches.isEmpty()) {
             currentMatchIndex = -1;
             if (tvSearchMatchCounter != null) tvSearchMatchCounter.setText("0/0");
-            if (etDetailResult != null) etDetailResult.setText(entryText);
+            if (etDetailResult != null) etDetailResult.setText(renderedText);
         } else {
             jumpToMatch(0);
         }
@@ -298,7 +305,7 @@ public class HistoryDetailActivity extends Activity {
         int activeBg = isAmoled ? 0xFFFF8F00 : 0xFFFF9800;
         int activeFg = isAmoled ? 0xFF000000 : 0xFFFFFFFF;
 
-        SpannableString ss = new SpannableString(entryText);
+        SpannableString ss = new SpannableString(renderedText);
         SearchHighlightHelper.applyHighlights(ss, textMatches, currentMatchIndex, normalBg, normalFg, activeBg, activeFg);
         if (etDetailResult != null) {
             etDetailResult.setText(ss);

@@ -146,4 +146,11 @@
     <string name="bg_notif_perm_required">バックグラウンド状況を表示するには通知の許可が必要です</string>
     <string name="settings_coffee_title">☕ 開発者を支援 (Buy Me a Coffee)</string>
     <string name="settings_coffee_desc">Vocalixの無料提供と継続的な改善をサポート</string>
+    <string name="settings_output_lang_title">Output language</string>
+    <string name="output_lang_auto">Auto (same as spoken)</string>
+    <string name="output_lang_dialog_title">Choose output language</string>
+    <string name="settings_quality_title">Transcription quality</string>
+    <string name="quality_accurate">Accurate: thinks more, fixes words from context</string>
+    <string name="quality_fast">Fast: quicker but less accurate</string>
+    <string name="quality_dialog_title">Choose transcription quality</string>
 </resources>

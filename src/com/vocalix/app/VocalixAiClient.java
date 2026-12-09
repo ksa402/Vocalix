@@ -67,6 +67,39 @@ public class VocalixAiClient {
 
     private static Context appContext;
 
+    /** Output language for transcripts and summaries; null = the language actually spoken. */
+    private static volatile String outputLanguage = null;
+    /** Accurate mode: models think more and Flash is preferred over Flash-Lite. */
+    private static volatile boolean accurateMode = true;
+
+    /** Set from the app settings before each transcription or summary. */
+    public static void setPreferences(String outputLang, boolean accurate) {
+        outputLanguage = (outputLang == null || outputLang.trim().isEmpty() || MODEL_AUTO.equalsIgnoreCase(outputLang.trim())) ? null : outputLang.trim();
+        accurateMode = accurate;
+    }
+
+    /** {English name used in prompts, native name shown to the user}. */
+    public static final String[][] OUTPUT_LANGUAGES = {
+            {"Arabic", "العربية"}, {"English", "English"},
+            {"Chinese (Simplified)", "中文 (简体)"}, {"Chinese (Traditional)", "中文 (繁體)"}, {"Cantonese", "粵語"},
+            {"Japanese", "日本語"}, {"Korean", "한국어"},
+            {"Hindi", "हिन्दी"}, {"Urdu", "اردو"}, {"Bengali", "বাংলা"}, {"Punjabi", "ਪੰਜਾਬੀ"},
+            {"Tamil", "தமிழ்"}, {"Telugu", "తెలుగు"}, {"Marathi", "मराठी"}, {"Gujarati", "ગુજરાતી"},
+            {"Kannada", "ಕನ್ನಡ"}, {"Malayalam", "മലയാളം"}, {"Nepali", "नेपाली"}, {"Sinhala", "සිංහල"},
+            {"Spanish", "Español"}, {"Portuguese (Portugal)", "Português (Portugal)"}, {"Portuguese (Brazil)", "Português (Brasil)"},
+            {"French", "Français"}, {"German", "Deutsch"}, {"Italian", "Italiano"}, {"Dutch", "Nederlands"},
+            {"Russian", "Русский"}, {"Ukrainian", "Українська"}, {"Polish", "Polski"}, {"Czech", "Čeština"},
+            {"Slovak", "Slovenčina"}, {"Hungarian", "Magyar"}, {"Romanian", "Română"}, {"Bulgarian", "Български"},
+            {"Serbian", "Српски"}, {"Croatian", "Hrvatski"}, {"Greek", "Ελληνικά"},
+            {"Swedish", "Svenska"}, {"Norwegian", "Norsk"}, {"Danish", "Dansk"}, {"Finnish", "Suomi"},
+            {"Turkish", "Türkçe"}, {"Azerbaijani", "Azərbaycanca"}, {"Kazakh", "Қазақша"}, {"Uzbek", "Oʻzbekcha"},
+            {"Persian", "فارسی"}, {"Pashto", "پښتو"}, {"Kurdish", "Kurdî"}, {"Hebrew", "עברית"},
+            {"Indonesian", "Bahasa Indonesia"}, {"Malay", "Bahasa Melayu"}, {"Filipino (Tagalog)", "Filipino"},
+            {"Thai", "ไทย"}, {"Vietnamese", "Tiếng Việt"}, {"Burmese", "မြန်မာ"}, {"Khmer", "ខ្មែរ"},
+            {"Swahili", "Kiswahili"}, {"Amharic", "አማርኛ"}, {"Somali", "Soomaali"}, {"Hausa", "Hausa"},
+            {"Yoruba", "Yorùbá"}, {"Afrikaans", "Afrikaans"}
+    };
+
     public interface TranscribeCallback {
         void onPartialChunk(String partialText);
         void onSuccess(String fullText);
@@ -505,7 +538,7 @@ public class VocalixAiClient {
     /** One tiny text request (a few tokens). Returns the model status, or null if the network failed. */
     private static String probeGeminiModel(String model, String apiKey) {
         JSONObject thinking;
-        try { thinking = thinkingConfigFor(model); } catch (Exception e) { thinking = null; }
+        try { thinking = thinkingConfigFor(model, false); } catch (Exception e) { thinking = null; }
         for (int i = 0; i < 2; i++) {
             try {
                 JSONObject root = new JSONObject();
@@ -910,22 +943,47 @@ public class VocalixAiClient {
     }
 
     private static String transcriptionSystemPrompt(boolean splitSpeakers) {
-        if (splitSpeakers) {
-            return "You are Vocalix AI, an expert multilingual audio transcription and speaker diarization engine.\n\n" +
-                    "RULES:\n" +
-                    "1. Transcribe the audio verbatim in the language actually spoken, with correct punctuation. Never translate.\n" +
-                    "2. Identify every distinct speaker (2, 3, 4 or more). Each change of speaker starts a new paragraph with a label WRITTEN IN THE SAME LANGUAGE AS THE SPEECH (never English labels for Arabic or other non-English audio), e.g.\n" +
-                    "   Arabic: المتحدث 1: ... / المتحدث 2: ...\n" +
-                    "   English: Speaker 1: ... / Speaker 2: ...\n" +
-                    "3. Use pitch, tone and turn-taking to tell speakers apart; never merge two speakers into one block.\n" +
-                    "4. If only one person speaks, output the text without any label.\n" +
-                    "5. Output only the transcript: no preamble, notes, timestamps or metadata.";
+        String lang = outputLanguage;
+        StringBuilder sb = new StringBuilder();
+        sb.append("You are Vocalix AI, an expert multilingual speech transcription")
+                .append(splitSpeakers ? " and speaker diarization" : "").append(" engine.\n\nRULES:\n");
+        if (lang == null) {
+            sb.append("1. Transcribe the speech verbatim in the language actually spoken, keeping the dialect as spoken ")
+                    .append("(for example Saudi, Gulf, Egyptian or Levantine Arabic). Never translate.\n");
+        } else {
+            sb.append("1. Write the ENTIRE output in ").append(lang).append(". Understand the speech in whatever language it is ")
+                    .append("and translate it faithfully and naturally into ").append(lang).append(", sentence by sentence. ")
+                    .append("Do not summarize or leave anything out. If the speech is already in ").append(lang)
+                    .append(", transcribe it verbatim.\n");
         }
-        return "You are Vocalix AI, an expert multilingual speech transcription system. Transcribe the audio verbatim " +
-                "in the language actually spoken, with correct punctuation. Never translate. Output only the transcript, without commentary.";
+        if (accurateMode) {
+            sb.append("2. Accuracy matters more than speed. Listen carefully and use the context of the whole conversation to resolve ")
+                    .append("unclear or misheard words: choose the word that makes sense in context, fix obvious recognition errors, ")
+                    .append("and write names, numbers and technical terms correctly. Never invent words that were not said; mark truly ")
+                    .append("inaudible parts as [inaudible] written in the output language.\n");
+        } else {
+            sb.append("2. Use context to resolve unclear words. Never invent words that were not said.\n");
+        }
+        sb.append("3. Use correct punctuation and start a new paragraph when the topic changes.\n");
+        if (splitSpeakers) {
+            String labelLang = lang == null ? "the same language as the speech" : lang;
+            sb.append("4. Identify every distinct speaker (2, 3, 4 or more). Each change of speaker starts a new paragraph with a label ")
+                    .append("written in ").append(labelLang).append(" (never English labels for non-English output), e.g.\n")
+                    .append("   Arabic: المتحدث 1: ... / المتحدث 2: ...\n")
+                    .append("   English: Speaker 1: ... / Speaker 2: ...\n")
+                    .append("   Use pitch, tone and turn-taking to tell speakers apart; never merge two speakers into one block.\n")
+                    .append("   If only one person speaks, output the text without any label.\n");
+        }
+        sb.append(splitSpeakers ? "5" : "4").append(". Output only the transcript: no preamble, notes, timestamps, headings or metadata.");
+        return sb.toString();
     }
 
     private static String transcriptionUserPrompt(boolean splitSpeakers) {
+        String lang = outputLanguage;
+        if (lang != null) {
+            return "Transcribe this recording and write it in " + lang + (splitSpeakers ? " with speaker separation" : "")
+                    + " as instructed. Start directly with the text.";
+        }
         return splitSpeakers
                 ? "Transcribe this recording with speaker separation as instructed. Start directly with the transcript."
                 : "Transcribe this recording. Output the text only.";
@@ -936,16 +994,22 @@ public class VocalixAiClient {
      * Gemini 3+ only takes a level, and 2.5 Pro cannot change it at all.
      */
     private static JSONObject thinkingConfigFor(String model) throws Exception {
+        return thinkingConfigFor(model, accurateMode);
+    }
+
+    /** Fast: least thinking the model allows. Accurate: some thinking to check words against context. */
+    private static JSONObject thinkingConfigFor(String model, boolean accurate) throws Exception {
         double v = geminiVersion(model);
         String n = model.toLowerCase(Locale.US);
         JSONObject t = new JSONObject();
         if (v >= 3) {
             boolean noMinimal = v >= 3.8 || n.contains("pro") || v >= 4;
-            t.put("thinkingLevel", noMinimal ? "low" : "minimal");
+            if (!accurate) t.put("thinkingLevel", noMinimal ? "low" : "minimal");
+            else t.put("thinkingLevel", n.contains("pro") || n.contains("lite") ? "low" : "medium");
             return t;
         }
         if (v >= 2.5 && n.contains("flash")) {
-            t.put("thinkingBudget", 0);
+            t.put("thinkingBudget", accurate ? (n.contains("lite") ? 512 : 1024) : 0);
             return t;
         }
         return null;
@@ -993,7 +1057,7 @@ public class VocalixAiClient {
             Collections.sort(base, (a, b) -> {
                 int h = Integer.compare(hr.get(a), hr.get(b));
                 if (h != 0) return h;
-                int f = Integer.compare(lengthFamilyRank(a, longAudio), lengthFamilyRank(b, longAudio));
+                int f = Integer.compare(lengthFamilyRank(a, longAudio || accurateMode), lengthFamilyRank(b, longAudio || accurateMode));
                 if (f != 0) return f;
                 return Integer.compare(idx.indexOf(a), idx.indexOf(b));
             });
@@ -1621,7 +1685,8 @@ public class VocalixAiClient {
                     if (!PROVIDER_GROQ.equalsIgnoreCase(provider)) recordUse(provider, apiKey, model);
                     String text = new JSONObject(readStream(conn.getInputStream())).optString("text", "").trim();
                     if (text.isEmpty()) callback.onError("لم يتم استخراج أي نص من الملف الصوتي.");
-                    else callback.onSuccess(text);
+                    else if (outputLanguage == null) callback.onSuccess(text);
+                    else callback.onSuccess(translateWithChat(text, base, provider, name, apiKey));
                     return;
                 }
                 HttpResult r = readError(conn, code);
@@ -1647,6 +1712,22 @@ public class VocalixAiClient {
         callback.onError(lastError != null ? lastError : "تعذر الاتصال بـ " + name + ".");
     }
 
+    /** Whisper only transcribes; the provider's chat model then translates into the chosen output language. */
+    private static String translateWithChat(String text, String base, String provider, String name, String apiKey) {
+        final String[] out = {null};
+        final String[] err = {null};
+        String system = "Translate the user's transcript into " + outputLanguage + ". Translate faithfully and naturally, "
+                + "sentence by sentence, without summarizing or adding anything. Keep speaker labels, translated into "
+                + outputLanguage + ". Output only the translation.";
+        summarizeOpenAiStyle(text, base, provider, name, PROVIDER_GROQ.equalsIgnoreCase(provider) ? "llama-3.3-70b-versatile" : "gpt-4o-mini",
+                apiKey, system, new SummarizeCallback() {
+                    @Override public void onSuccess(String s) { out[0] = s; }
+                    @Override public void onError(String e) { err[0] = e; }
+                });
+        if (out[0] != null && !out[0].trim().isEmpty()) return out[0].trim();
+        return text + "\n\n⚠️ تعذرت الترجمة إلى " + outputLanguage + ": " + err[0];
+    }
+
     private static void writeField(ByteArrayOutputStream os, String boundary, String name, String value) throws IOException {
         os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n").getBytes("UTF-8"));
     }
@@ -1655,9 +1736,14 @@ public class VocalixAiClient {
     // Summarization
     // ==========================================
 
-    private static final String SUMMARY_SYSTEM = "You are a professional transcript summarizer.\n" +
-            "Write the summary EXCLUSIVELY in the same language and script as the transcript.\n" +
-            "Use concise bullet points with the key points, decisions and action items. No greetings or preamble.";
+    private static String summarySystem() {
+        String lang = outputLanguage;
+        return "You are a professional transcript summarizer.\n"
+                + (lang == null ? "Write the summary EXCLUSIVELY in the same language and script as the transcript.\n"
+                : "Write the summary EXCLUSIVELY in " + lang + ", whatever the language of the transcript.\n")
+                + "Use concise bullet points (\"- \") with the key points, decisions and action items; use **bold** only for "
+                + "short headings or key terms. No greetings or preamble.";
+    }
 
     public static void summarizeText(String textToSummarize, String provider, String model, String apiKey, SummarizeCallback callback) {
         new Thread(() -> {
@@ -1705,7 +1791,7 @@ public class VocalixAiClient {
             boolean dropped = false;
             for (int attempt = 0; attempt <= maxRetries; attempt++) {
                 try {
-                    byte[] body = buildGeminiPayload(null, SUMMARY_SYSTEM, "Summarize this transcript:\n\n" + text, 0.2, thinking)
+                    byte[] body = buildGeminiPayload(null, summarySystem(), "Summarize this transcript:\n\n" + text, 0.2, thinking)
                             .toString().getBytes("UTF-8");
                     Map<String, String> h = geminiHeaders(apiKey);
                     h.put("Content-Type", "application/json; charset=UTF-8");
@@ -1768,6 +1854,10 @@ public class VocalixAiClient {
     }
 
     private static void summarizeOpenAiStyle(String text, String base, String provider, String name, String fallbackModel, String apiKey, SummarizeCallback callback) {
+        summarizeOpenAiStyle(text, base, provider, name, fallbackModel, apiKey, summarySystem(), callback);
+    }
+
+    private static void summarizeOpenAiStyle(String text, String base, String provider, String name, String fallbackModel, String apiKey, String systemPrompt, SummarizeCallback callback) {
         // The chosen model is a speech-to-text model, so summaries use the provider's best available chat model.
         List<String> chat = readCache(provider, apiKey, "chat", true);
         if (chat == null) {
@@ -1785,7 +1875,7 @@ public class VocalixAiClient {
                 JSONObject root = new JSONObject();
                 root.put("model", model);
                 JSONArray msgs = new JSONArray();
-                msgs.put(new JSONObject().put("role", "system").put("content", SUMMARY_SYSTEM));
+                msgs.put(new JSONObject().put("role", "system").put("content", systemPrompt));
                 msgs.put(new JSONObject().put("role", "user").put("content", text));
                 root.put("messages", msgs);
                 Map<String, String> h = new LinkedHashMap<>();
@@ -1832,7 +1922,7 @@ public class VocalixAiClient {
                 JSONObject root = new JSONObject();
                 root.put("model", m);
                 root.put("max_tokens", 2048);
-                root.put("system", SUMMARY_SYSTEM);
+                root.put("system", summarySystem());
                 root.put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", text)));
                 Map<String, String> h = claudeHeaders(apiKey);
                 h.put("Content-Type", "application/json; charset=UTF-8");

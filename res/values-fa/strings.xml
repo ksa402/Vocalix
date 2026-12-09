@@ -146,4 +146,11 @@
     <string name="bg_notif_perm_required">برای نمایش وضعیت در پس‌زمینه مجوز اعلان لازم است</string>
     <string name="settings_coffee_title">☕ حمایت از توسعه‌دهنده (Buy Me a Coffee)</string>
     <string name="settings_coffee_desc">کمک به رایگان، سریع و به‌روز نگه‌داشتن برنامه</string>
+    <string name="settings_output_lang_title">Output language</string>
+    <string name="output_lang_auto">Auto (same as spoken)</string>
+    <string name="output_lang_dialog_title">Choose output language</string>
+    <string name="settings_quality_title">Transcription quality</string>
+    <string name="quality_accurate">Accurate: thinks more, fixes words from context</string>
+    <string name="quality_fast">Fast: quicker but less accurate</string>
+    <string name="quality_dialog_title">Choose transcription quality</string>
 </resources>
