@@ -8,7 +8,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Android_8.0+_(API_26--34)-3DDC84?logo=android&logoColor=white)](https://android.com)
 [![Language](https://img.shields.io/badge/Language-Java-ED8B00?logo=openjdk&logoColor=white)](https://java.com)
-[![AI Engine](https://img.shields.io/badge/AI_Engine-Gemini_%7C_OpenAI_%7C_Claude_%7C_Groq-4285F4?logo=google&logoColor=white)](https://aistudio.google.com)
+[![AI Engine](https://img.shields.io/badge/AI_Engine-Gemini_%7C_OpenAI_%7C_Groq-4285F4?logo=google&logoColor=white)](https://aistudio.google.com)
 [![Design](https://img.shields.io/badge/UI-Material_3_%7C_AMOLED_Pitch_Black-000000)](https://material.io)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/ksa402)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -41,7 +41,7 @@ Get the latest APK from the [**Releases page**](https://github.com/ksa402/Vocali
 
 ## 🇬🇧 Overview
 
-**Vocalix AI** is a fast, privacy-first native Android app that turns voice notes, calls, lectures and meetings into clean, formatted text with an AI summary. It works with **Google Gemini**, **OpenAI** and **Groq** for transcription, and **Anthropic Claude** for summaries. Audio and text are sent only to the provider you choose; history stays on your device.
+**Vocalix AI** is a fast, privacy-first native Android app that turns voice notes, calls, lectures and meetings into clean, formatted text with an AI summary. It works with **Google Gemini**, **OpenAI** and **Groq**, the providers whose APIs accept audio, for both transcription and summaries. Audio and text are sent only to the provider you choose; history stays on your device.
 
 Designed with **Material Design 3** and an **AMOLED true-black** theme, with no bloat and full control over your API keys and data.
 
@@ -54,7 +54,7 @@ Designed with **Material Design 3** and an **AMOLED true-black** theme, with no 
   Keep **Auto** to get the text in the language actually spoken, or pick one of **60+ languages** (Arabic, English, Chinese Simplified/Traditional, Cantonese, Japanese, Korean, Hindi, Urdu, Bengali, Punjabi, Spanish, Portuguese and Brazilian Portuguese, French, German, Turkish, Persian, Indonesian and many more). Any recording then comes back, transcript and summary, in that language.
 
 - **🧠 Live model list with health checks:**
-  Models are read from your own account (Gemini `models.list`, OpenAI, Groq, Claude), filtered to models that accept audio, and refreshed automatically. Each Gemini model is checked with a tiny request and marked ✅ working, 🔒 locked on your key, ⏳ out of quota today, ⚠️ busy or ❌ shut down, with a **Check models now** button. Models the provider removes are dropped and Auto mode takes over.
+  Models are read from your own account (Gemini `models.list`, OpenAI, Groq), filtered to models that accept audio, and refreshed automatically. Each Gemini model is checked with a tiny request and marked ✅ working, 🔒 locked on your key, ⏳ out of quota today, ⚠️ busy or ❌ shut down, with a **Check models now** button. Models the provider removes are dropped and Auto mode takes over.
 
 - **🔄 Smart Auto mode:**
   Picks the best working model for each recording: Flash-Lite for short clips in Fast mode, Flash for long recordings or Accurate mode, skipping models whose output limit is too small. A busy or rate-limited model is skipped at once for the next one, with retries on 429/5xx only where they help.
@@ -93,7 +93,7 @@ Designed with **Material Design 3** and an **AMOLED true-black** theme, with no 
 
 ## 🇸🇦 نظرة عامة عن التطبيق
 
-**Vocalix AI** تطبيق أندرويد سريع يحافظ على خصوصيتك، يحوّل الرسائل الصوتية والمكالمات والمحاضرات والاجتماعات إلى نص منسّق مع ملخص ذكي. يعمل مع **Google Gemini** و**OpenAI** و**Groq** للتفريغ، و**Anthropic Claude** للتلخيص. يُرسَل الصوت والنص فقط إلى المزوّد الذي تختاره، ويبقى السجل على جهازك.
+**Vocalix AI** تطبيق أندرويد سريع يحافظ على خصوصيتك، يحوّل الرسائل الصوتية والمكالمات والمحاضرات والاجتماعات إلى نص منسّق مع ملخص ذكي. يعمل مع **Google Gemini** و**OpenAI** و**Groq**، وهي المزودات التي تستقبل الصوت، للتفريغ والتلخيص معاً. يُرسَل الصوت والنص فقط إلى المزوّد الذي تختاره، ويبقى السجل على جهازك.
 
 واجهة **Material 3** مع وضع داكن حقيقي **(AMOLED)**، بدون إضافات مزعجة، وتحكم كامل بمفاتيحك وبياناتك.
 
@@ -151,7 +151,6 @@ Designed with **Material Design 3** and an **AMOLED true-black** theme, with no 
   - **Google Gemini:** `generateContent` / `streamGenerateContent` (SSE) with inline audio or the Files API (resumable upload), per-generation thinking settings, `models.list` with paging
   - **OpenAI:** `/v1/audio/transcriptions` (Whisper and `*-transcribe` models), chat models for summaries and translation
   - **Groq:** Whisper Large v3 / Turbo transcription, chat models for summaries and translation
-  - **Anthropic Claude:** Messages API (`/v1/messages`) for summaries
 - **Local Storage:** `SharedPreferences` for settings, history, model lists, model health and daily usage
 
 ---

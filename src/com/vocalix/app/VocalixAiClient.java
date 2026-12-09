@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
 
 /**
  * Vocalix AI client: audio transcription and summarization through
- * Google Gemini, OpenAI, Groq (transcription + summary) and Anthropic Claude (summary only).
+ * Google Gemini, OpenAI and Groq: only providers that accept audio and transcribe it.
  *
  * Model lists are never hard-coded: they are read from each provider's models endpoint,
  * filtered to the models that can actually do the job, cached per API key and refreshed
@@ -46,7 +46,6 @@ public class VocalixAiClient {
 
     public static final String PROVIDER_GEMINI = "gemini";
     public static final String PROVIDER_OPENAI = "openai";
-    public static final String PROVIDER_CLAUDE = "claude";
     public static final String PROVIDER_GROQ = "groq";
 
     public static final String MODEL_AUTO = "auto";
@@ -54,7 +53,6 @@ public class VocalixAiClient {
     private static final String GEMINI_BASE = "https://generativelanguage.googleapis.com";
     private static final String OPENAI_BASE = "https://api.openai.com/v1";
     private static final String GROQ_BASE = "https://api.groq.com/openai/v1";
-    private static final String CLAUDE_BASE = "https://api.anthropic.com/v1";
 
     /** Model lists older than this are refreshed automatically. */
     private static final long MODEL_CACHE_TTL_MS = 6L * 60 * 60 * 1000;
@@ -250,8 +248,6 @@ public class VocalixAiClient {
             for (String id : all) if (id.contains("whisper")) models.add(id);
             Collections.sort(models, (a, b) -> Integer.compare(groqWhisperRank(a), groqWhisperRank(b)));
             writeCache(provider, apiKey, "chat", rankGroqChatModels(all));
-        } else if (PROVIDER_CLAUDE.equalsIgnoreCase(provider)) {
-            models = listClaudeModels(apiKey);
         } else {
             models = listGeminiAudioModels(apiKey);
         }
@@ -586,7 +582,6 @@ public class VocalixAiClient {
 
     private static String providerDisplayName(String provider) {
         if (PROVIDER_OPENAI.equalsIgnoreCase(provider)) return "OpenAI";
-        if (PROVIDER_CLAUDE.equalsIgnoreCase(provider)) return "Anthropic Claude";
         if (PROVIDER_GROQ.equalsIgnoreCase(provider)) return "Groq";
         return "Gemini";
     }
@@ -762,41 +757,6 @@ public class VocalixAiClient {
         return out;
     }
 
-    // ---------- Claude ----------
-
-    private static List<String> listClaudeModels(String apiKey) throws Exception {
-        List<String> out = new ArrayList<>();
-        String after = null;
-        int guard = 0;
-        do {
-            String url = CLAUDE_BASE + "/models?limit=1000" + (after != null ? "&after_id=" + after : "");
-            HttpResult r = http("GET", url, claudeHeaders(apiKey), null, 15000, 20000);
-            if (!r.ok()) throw new ApiException(r.code, claudeErrorMessage(r));
-            JSONObject root = new JSONObject(r.body);
-            JSONArray data = root.optJSONArray("data");
-            if (data != null) {
-                for (int i = 0; i < data.length(); i++) {
-                    String id = data.getJSONObject(i).optString("id", "");
-                    if (!id.isEmpty() && !out.contains(id)) out.add(id);
-                }
-            }
-            after = root.optBoolean("has_more", false) ? root.optString("last_id", null) : null;
-        } while (after != null && ++guard < 10);
-        // Cheapest/fastest (haiku) first, keep the API's newest-first order inside each family.
-        List<String> ranked = new ArrayList<>();
-        for (String id : out) if (id.contains("haiku")) ranked.add(id);
-        for (String id : out) if (!ranked.contains(id) && id.contains("sonnet")) ranked.add(id);
-        for (String id : out) if (!ranked.contains(id)) ranked.add(id);
-        return ranked;
-    }
-
-    private static Map<String, String> claudeHeaders(String apiKey) {
-        Map<String, String> h = new LinkedHashMap<>();
-        h.put("x-api-key", apiKey);
-        h.put("anthropic-version", "2023-06-01");
-        return h;
-    }
-
     // ==========================================
     // Audio format helpers
     // ==========================================
@@ -914,8 +874,6 @@ public class VocalixAiClient {
                     transcribeOpenAiStyle(audioFile, mime, OPENAI_BASE, p, chosenModel, key, splitSpeakers, callback);
                 } else if (PROVIDER_GROQ.equalsIgnoreCase(p)) {
                     transcribeOpenAiStyle(audioFile, mime, GROQ_BASE, p, chosenModel, key, splitSpeakers, callback);
-                } else if (PROVIDER_CLAUDE.equalsIgnoreCase(p)) {
-                    callback.onError("Claude لا يدعم إدخال الصوت. اختر Gemini أو OpenAI أو Groq للتفريغ، ويمكن استخدام Claude للتلخيص فقط.");
                 } else {
                     transcribeWithGemini(audioFile, mime, chosenModel, key, splitSpeakers, callback);
                 }
@@ -1792,9 +1750,7 @@ public class VocalixAiClient {
                 }
                 String key = apiKey.trim();
                 String p = (provider != null && !provider.isEmpty()) ? provider : PROVIDER_GEMINI;
-                if (PROVIDER_CLAUDE.equalsIgnoreCase(p)) {
-                    summarizeWithClaude(textToSummarize, model, key, callback);
-                } else if (PROVIDER_OPENAI.equalsIgnoreCase(p)) {
+                if (PROVIDER_OPENAI.equalsIgnoreCase(p)) {
                     summarizeOpenAiStyle(textToSummarize, OPENAI_BASE, p, "OpenAI", "gpt-4o-mini", key, callback);
                 } else if (PROVIDER_GROQ.equalsIgnoreCase(p)) {
                     summarizeOpenAiStyle(textToSummarize, GROQ_BASE, p, "Groq", "llama-3.3-70b-versatile", key, callback);
@@ -1944,54 +1900,6 @@ public class VocalixAiClient {
         callback.onError(lastError != null ? lastError : "تعذر التلخيص عبر " + name + ".");
     }
 
-    private static void summarizeWithClaude(String text, String model, String apiKey, SummarizeCallback callback) {
-        String m = model;
-        if (isAuto(m)) {
-            List<String> models = modelsForUse(PROVIDER_CLAUDE, apiKey);
-            m = !models.isEmpty() ? models.get(0) : "claude-haiku-4-5";
-        }
-        String lastError = null;
-        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-            try {
-                JSONObject root = new JSONObject();
-                root.put("model", m);
-                root.put("max_tokens", 2048);
-                root.put("system", summarySystem());
-                root.put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", text)));
-                Map<String, String> h = claudeHeaders(apiKey);
-                h.put("Content-Type", "application/json; charset=UTF-8");
-                HttpResult r = http("POST", CLAUDE_BASE + "/messages", h, root.toString().getBytes("UTF-8"), 15000, 120000);
-                if (r.ok()) {
-                    JSONArray content = new JSONObject(r.body).optJSONArray("content");
-                    StringBuilder sb = new StringBuilder();
-                    if (content != null) {
-                        for (int i = 0; i < content.length(); i++) {
-                            JSONObject b = content.getJSONObject(i);
-                            if ("text".equals(b.optString("type"))) sb.append(b.optString("text", ""));
-                        }
-                    }
-                    String out = sb.toString().trim();
-                    if (out.isEmpty()) callback.onError("لم يرجع Claude أي ملخص.");
-                    else callback.onSuccess(out);
-                    return;
-                }
-                if ((r.code == 429 || r.code == 529 || r.code >= 500) && attempt < MAX_RETRIES) {
-                    sleepQuietly(retryDelayMs(r, attempt));
-                    continue;
-                }
-                callback.onError(claudeErrorMessage(r) + " [" + m + "]");
-                return;
-            } catch (IOException e) {
-                lastError = networkMessage(e);
-                if (attempt < MAX_RETRIES) sleepQuietly(2000L * (attempt + 1));
-            } catch (Exception e) {
-                callback.onError("خطأ: " + e.getMessage());
-                return;
-            }
-        }
-        callback.onError(lastError != null ? lastError : "تعذر التلخيص عبر Claude.");
-    }
-
     // ==========================================
     // Errors and retries
     // ==========================================
@@ -2078,14 +1986,6 @@ public class VocalixAiClient {
         if (r.code == 413) return "الملف أكبر من الحد المسموح لدى " + name + " (25 MB).";
         if (r.code >= 500) return "خوادم " + name + " مشغولة حالياً. أعد المحاولة بعد قليل.";
         return "خطأ من " + name + " [" + r.code + "]: " + msg;
-    }
-
-    private static String claudeErrorMessage(HttpResult r) {
-        if (r.code == 401) return "مفتاح Claude غير صالح. تحقق من المفتاح في الإعدادات.";
-        if (r.code == 404) return "نموذج Claude غير متاح. حدّث قائمة النماذج أو اختر الوضع التلقائي.";
-        if (r.code == 429) return "تم تجاوز حد الطلبات لدى Claude. انتظر قليلاً ثم أعد المحاولة.";
-        if (r.code == 529 || r.code >= 500) return "خوادم Claude مشغولة حالياً. أعد المحاولة بعد قليل.";
-        return "خطأ من Claude [" + r.code + "]: " + r.errorMessage();
     }
 
     private static String networkMessage(Exception e) {

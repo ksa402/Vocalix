@@ -306,6 +306,13 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         VocalixAiClient.init(this);
+        if ("claude".equalsIgnoreCase(prefs.getString(KEY_AI_PROVIDER, ""))) {
+            SharedPreferences.Editor ed = prefs.edit()
+                    .putString(KEY_AI_PROVIDER, VocalixAiClient.PROVIDER_GEMINI)
+                    .putString(KEY_AI_MODEL, VocalixAiClient.MODEL_AUTO);
+            if (prefs.getString(KEY_API_KEY, "").startsWith("sk-ant")) ed.putString(KEY_API_KEY, "");
+            ed.apply();
+        }
         setContentView(R.layout.activity_main);
 
         initViews();
@@ -940,18 +947,16 @@ public class MainActivity extends Activity {
             btnSettingsBack.setOnClickListener(v -> switchTab(TAB_HOME));
         }
 
-        // Provider Selector (Gemini, OpenAI, Claude, Groq)
+        // Provider Selector: only providers that can turn audio into text (Gemini, OpenAI, Groq)
         if (settingsCardProviderPicker != null) {
             final String[] providers = {
                     VocalixAiClient.PROVIDER_GEMINI,
                     VocalixAiClient.PROVIDER_OPENAI,
-                    VocalixAiClient.PROVIDER_CLAUDE,
                     VocalixAiClient.PROVIDER_GROQ
             };
             final String[] providerNames = {
                     "Google Gemini AI (الأسرع والأوفر)",
                     "OpenAI (Whisper & ChatGPT)",
-                    "Anthropic Claude (تلخيص فائق الذكاء)",
                     "Groq Cloud (Whisper Large V3)"
             };
 
@@ -1027,8 +1032,6 @@ public class MainActivity extends Activity {
                 String url = "https://aistudio.google.com/app/apikey";
                 if (VocalixAiClient.PROVIDER_OPENAI.equalsIgnoreCase(provider)) {
                     url = "https://platform.openai.com/api-keys";
-                } else if (VocalixAiClient.PROVIDER_CLAUDE.equalsIgnoreCase(provider)) {
-                    url = "https://console.anthropic.com/settings/keys";
                 } else if (VocalixAiClient.PROVIDER_GROQ.equalsIgnoreCase(provider)) {
                     url = "https://console.groq.com/keys";
                 }
@@ -1621,10 +1624,6 @@ public class MainActivity extends Activity {
                 settingsTvCurrentProvider.setText("OpenAI (Whisper & ChatGPT)");
                 if (settingsTvProviderDesc != null) settingsTvProviderDesc.setText("دقة عالية في التفريغ وتلخيص عبر ChatGPT");
                 if (settingsEtKey != null) settingsEtKey.setHint("sk-proj-...");
-            } else if (VocalixAiClient.PROVIDER_CLAUDE.equalsIgnoreCase(curProvider)) {
-                settingsTvCurrentProvider.setText("Anthropic Claude");
-                if (settingsTvProviderDesc != null) settingsTvProviderDesc.setText("أقوى نماذج التفكير والتلخيص الذكي للأحاديث");
-                if (settingsEtKey != null) settingsEtKey.setHint("sk-ant-api...");
             } else if (VocalixAiClient.PROVIDER_GROQ.equalsIgnoreCase(curProvider)) {
                 settingsTvCurrentProvider.setText("Groq Cloud (Whisper)");
                 if (settingsTvProviderDesc != null) settingsTvProviderDesc.setText("سرعة تفريغ خارقة وفورية عبر خوادم LPU");
